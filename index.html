@@ -2158,7 +2158,7 @@ body.theme-dark #btnMorningBriefing:hover {
 }
 .briefing-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
   flex-shrink: 0;
 }
@@ -34826,73 +34826,164 @@ function buildClientFallbackMorningBriefingData() {
     ? state.syncLogs
     : (Array.isArray(currentHistoryLogs) ? currentHistoryLogs : []);
 
-  var activeBuilds = machines.filter(function(m) {
+  var today = new Date();
+  today.setHours(0, 0, 0, 0);
+  var sevenDaysOut = new Date(today.getTime());
+  sevenDaysOut.setDate(sevenDaysOut.getDate() + 7);
+
+  var machineById = {};
+  machines.forEach(function(m) {
+    machineById[String(m.Machine_ID)] = m;
+  });
+
+  var classifyPart = function(p, parentMachine) {
+    var statusStr = String(p.Status || '').trim();
+    var statusLower = statusStr.toLowerCase();
+    var notesStr = String(p.Notes || '');
+    var borrowMatch = notesStr.match(/BORROW:\s*([^|\r\n]+)/i);
+    var borrowOption = borrowMatch ? borrowMatch[1].trim() : '';
+
+    if (statusLower === 'received' || statusLower === 'arrived' || statusLower === 'installed') {
+      return { bucket: 'DONE', borrowOption: borrowOption };
+    }
+    if (statusLower === 'in stock') {
+      return { bucket: 'IN_STOCK', borrowOption: borrowOption };
+    }
+
+    var etaDate = (p.ETA_Date && typeof parseAnyDate === 'function') ? parseAnyDate(p.ETA_Date) : null;
+    var targetStr = (typeof getMachineWorkshopFinishDateStr === 'function')
+      ? getMachineWorkshopFinishDateStr(parentMachine)
+      : (parentMachine ? (parentMachine.Workshop_End_Date || parentMachine.Workshop_Finish_Date || parentMachine.Start_Date || parentMachine.Finish_Date || '') : '');
+    var targetDate = (targetStr && typeof parseAnyDate === 'function' && !(typeof isPlaceholderDate === 'function' && isPlaceholderDate(targetStr)))
+      ? parseAnyDate(targetStr)
+      : null;
+
+    if (statusLower === 'overdue po') {
+      return { bucket: 'Overdue PO', targetStr: targetStr, borrowOption: borrowOption };
+    }
+    if (statusLower === 'no po') {
+      return { bucket: 'No PO', targetStr: targetStr, borrowOption: borrowOption };
+    }
+    if (
+      statusLower === 'late' ||
+      statusLower === 'late po' ||
+      (etaDate && etaDate.getTime() < today.getTime()) ||
+      (etaDate && targetDate && etaDate.getTime() > targetDate.getTime())
+    ) {
+      return { bucket: 'Late PO', targetStr: targetStr, borrowOption: borrowOption };
+    }
+    if (etaDate && etaDate.getTime() >= today.getTime() && etaDate.getTime() <= sevenDaysOut.getTime()) {
+      return { bucket: 'Due Within 7d', targetStr: targetStr, borrowOption: borrowOption };
+    }
+    if (borrowOption) {
+      return { bucket: 'Borrow Option', targetStr: targetStr, borrowOption: borrowOption };
+    }
+    return { bucket: 'OK', targetStr: targetStr, borrowOption: borrowOption };
+  };
+
+  var perMachineCounts = {};
+  var partsRadar = [];
+  var storesPickList = [];
+  var overduePoCount = 0;
+  var latePoCount = 0;
+  var dueSoon7dCount = 0;
+  var noPoCount = 0;
+  var borrowOptionsCount = 0;
+
+  parts.forEach(function(p) {
+    var uid = String(p.Machine_ID || '');
+    var parentMachine = machineById[uid] || null;
+    if (!perMachineCounts[uid]) {
+      perMachineCounts[uid] = { overduePo: 0, latePo: 0, dueSoon7d: 0, noPo: 0, storesPick: 0 };
+    }
+    var cls = classifyPart(p, parentMachine);
+    if (cls.bucket === 'IN_STOCK') {
+      perMachineCounts[uid].storesPick++;
+      storesPickList.push({
+        Part_ID: String(p.Part_ID || ''),
+        Machine_ID: uid,
+        Machine_Name: parentMachine ? (parentMachine.Machine_Name || '') : '',
+        Part_Name: p.Part_Name || p.Description || 'Part',
+        Status: p.Status || 'In Stock',
+        Notes: String(p.Notes || '')
+      });
+      return;
+    }
+    if (cls.bucket === 'Overdue PO' || cls.bucket === 'No PO' || cls.bucket === 'Late PO' || cls.bucket === 'Due Within 7d' || cls.bucket === 'Borrow Option') {
+      if (cls.borrowOption) borrowOptionsCount++;
+      if (cls.bucket === 'Overdue PO') { overduePoCount++; perMachineCounts[uid].overduePo++; }
+      else if (cls.bucket === 'No PO') { noPoCount++; perMachineCounts[uid].noPo++; }
+      else if (cls.bucket === 'Late PO') { latePoCount++; perMachineCounts[uid].latePo++; }
+      else if (cls.bucket === 'Due Within 7d') { dueSoon7dCount++; perMachineCounts[uid].dueSoon7d++; }
+
+      partsRadar.push({
+        Part_ID: String(p.Part_ID || ''),
+        Machine_ID: uid,
+        Machine_Name: parentMachine ? (parentMachine.Machine_Name || '') : '',
+        Part_Name: p.Part_Name || p.Description || 'Part',
+        Status: p.Status || cls.bucket,
+        Issue_Type: cls.bucket,
+        ETA_Date: p.ETA_Date ? ((typeof formatDateDMY === 'function') ? formatDateDMY(p.ETA_Date) : p.ETA_Date) : '',
+        Target_Date: cls.targetStr ? ((typeof formatDateDMY === 'function') ? formatDateDMY(cls.targetStr) : cls.targetStr) : '',
+        Workshop_End_Date: parentMachine ? (parentMachine.Workshop_End_Date || parentMachine.Workshop_Finish_Date || '') : '',
+        Notes: String(p.Notes || ''),
+        borrowOption: cls.borrowOption
+      });
+    }
+  });
+
+  var issueOrder = { 'Overdue PO': 1, 'No PO': 2, 'Late PO': 3, 'Due Within 7d': 4, 'Borrow Option': 5 };
+  partsRadar.sort(function(a, b) {
+    return (issueOrder[a.Issue_Type] || 9) - (issueOrder[b.Issue_Type] || 9) || String(a.Machine_ID).localeCompare(String(b.Machine_ID));
+  });
+
+  var buildMachines = machines.filter(function(m) {
     var wx = String(m.WX_Status || m.Status || '').toLowerCase();
     return wx.indexOf('29') !== -1 || wx.indexOf('workshop') !== -1 || wx.indexOf('in progress') !== -1;
-  }).map(function(m) {
-    var mParts = parts.filter(function(p) { return String(p.Machine_ID) === String(m.Machine_ID); });
-    var overdueCount = mParts.filter(function(p) { return p.Status === 'Overdue PO'; }).length;
-    var noPoCount = mParts.filter(function(p) { return p.Status === 'No PO'; }).length;
-    var inStockCount = mParts.filter(function(p) { return p.Status === 'In Stock'; }).length;
+  });
+  if (buildMachines.length === 0) buildMachines = machines;
+
+  var activeBuilds = buildMachines.map(function(m) {
+    var c = perMachineCounts[String(m.Machine_ID)] || { overduePo: 0, latePo: 0, dueSoon7d: 0, noPo: 0, storesPick: 0 };
     var flags = [];
-    if (overdueCount > 0) flags.push('🔴 ' + overdueCount + ' Overdue PO');
-    if (noPoCount > 0) flags.push('🚨 ' + noPoCount + ' No PO');
-    if (inStockCount > 0) flags.push('📦 ' + inStockCount + ' Pick Ready');
+    if (c.overduePo > 0) flags.push('🔴 ' + c.overduePo + ' Overdue PO');
+    if (c.latePo > 0) flags.push('⚠️ ' + c.latePo + ' Late PO');
+    if (c.noPo > 0) flags.push('🚨 ' + c.noPo + ' No PO');
+    if (c.dueSoon7d > 0) flags.push('🕒 ' + c.dueSoon7d + ' Due ≤7d');
+    if (c.storesPick > 0) flags.push('📦 ' + c.storesPick + ' Pick Ready');
+    var wsEndStr = (typeof getMachineWorkshopFinishDateStr === 'function')
+      ? getMachineWorkshopFinishDateStr(m)
+      : (m.Workshop_End_Date || m.Workshop_Finish_Date || '-');
     return {
-      machineId: m.Machine_ID,
-      machineName: m.Machine_Name || '',
-      site: m.Location || m.Mine_Site || 'Workshop',
-      wsFinish: m.Workshop_End_Date || m.Workshop_Finish_Date || '-',
-      nextHire: m.Start_Date || '-',
+      Machine_ID: m.Machine_ID,
+      Machine_Name: m.Machine_Name || '',
+      Location: m.Location || m.Mine_Site || 'Workshop',
+      Workshop_End_Date: wsEndStr || '-',
+      Start_Date: m.Start_Date || '-',
+      overduePoCount: c.overduePo,
+      latePoCount: c.latePo,
+      dueSoon7dCount: c.dueSoon7d,
+      noPoCount: c.noPo,
+      storesPickCount: c.storesPick,
       flags: flags
     };
   });
-
-  var overdueAndBorrow = parts.filter(function(p) {
-    var notes = String(p.Notes || '');
-    return p.Status === 'Overdue PO' || /BORROW:/i.test(notes);
-  }).map(function(p) {
-    var notes = String(p.Notes || '');
-    var borrowMatch = notes.match(/BORROW:\s*([^|\r\n]+)/i);
-    return {
-      partId: p.Part_ID,
-      machineId: p.Machine_ID,
-      partName: p.Part_Name || p.Description || '',
-      status: p.Status || '',
-      etaDate: p.ETA_Date || '',
-      notes: notes,
-      borrowText: borrowMatch ? borrowMatch[1].trim() : ''
-    };
-  });
-
-  var noPoCount = parts.filter(function(p) { return p.Status === 'No PO'; }).length;
-  var pickByUnitMap = {};
-  parts.filter(function(p) { return p.Status === 'In Stock'; }).forEach(function(p) {
-    var uid = String(p.Machine_ID || '');
-    if (!pickByUnitMap[uid]) {
-      var mach = machines.find(function(x) { return String(x.Machine_ID) === uid; });
-      pickByUnitMap[uid] = { machineId: uid, machineName: mach ? (mach.Machine_Name || '') : '', count: 0, items: [] };
-    }
-    pickByUnitMap[uid].count++;
-    pickByUnitMap[uid].items.push(p.Part_Name || p.Description || 'Part');
-  });
-  var pickList = Object.keys(pickByUnitMap).map(function(k) { return pickByUnitMap[k]; });
-  var totalPickReady = parts.filter(function(p) { return p.Status === 'In Stock'; }).length;
-  var borrowCount = parts.filter(function(p) { return /BORROW:/i.test(String(p.Notes || '')); }).length;
 
   return {
     generatedAt: (typeof formatDateTimeDMY === 'function') ? formatDateTimeDMY(new Date()) : new Date().toLocaleString(),
     triggerInstalled: false,
     kpis: {
-      status29Active: activeBuilds.length,
-      overduePOs: parts.filter(function(p) { return p.Status === 'Overdue PO'; }).length,
-      noPO: noPoCount,
-      storesPickReady: totalPickReady,
-      borrowOptions: borrowCount
+      activeStatus29Count: activeBuilds.length,
+      overduePoCount: overduePoCount,
+      latePoCount: latePoCount,
+      dueSoon7dCount: dueSoon7dCount,
+      noPoCount: noPoCount,
+      storesPickCount: storesPickList.length,
+      borrowOptionsCount: borrowOptionsCount
     },
     activeBuilds: activeBuilds,
-    overdueAndBorrow: overdueAndBorrow,
-    storesPickList: pickList,
+    partsRadar: partsRadar,
+    storesPickList: storesPickList,
     recentChanges: logs.slice(0, 12)
   };
 }
@@ -34914,9 +35005,11 @@ function renderMorningBriefingContent(data) {
     : (Array.isArray(d.status29Builds) ? d.status29Builds
     : (Array.isArray(d.builds) ? d.builds : []));
 
-  var overdueItems = Array.isArray(d.overdueAndBorrow) ? d.overdueAndBorrow
+  // Read canonical backend `partsRadar` first, falling back to legacy keys
+  var overdueItems = Array.isArray(d.partsRadar) ? d.partsRadar
+    : (Array.isArray(d.overdueAndBorrow) ? d.overdueAndBorrow
     : (Array.isArray(d.overduePOs) ? d.overduePOs
-    : (Array.isArray(d.overduePos) ? d.overduePos : []));
+    : (Array.isArray(d.overduePos) ? d.overduePos : [])));
 
   // Merge separate borrowOptions array if backend supplies them separately
   if (Array.isArray(d.borrowOptions) && d.borrowOptions.length > 0 && overdueItems !== d.borrowOptions) {
@@ -34929,19 +35022,81 @@ function renderMorningBriefingContent(data) {
     });
   }
 
-  var pickList = Array.isArray(d.storesPickList) ? d.storesPickList
+  var rawPickList = Array.isArray(d.storesPickList) ? d.storesPickList
     : (Array.isArray(d.pickList) ? d.pickList
     : (Array.isArray(d.storesPickReady) ? d.storesPickReady : []));
+
+  // Group flat backend storesPickList part rows (with Part_Name and no items[]) by Machine_ID
+  var pickList = [];
+  if (rawPickList.length > 0 && rawPickList.some(function(entry) { return !Array.isArray(entry.items) && (entry.Part_Name || entry.partName); })) {
+    var pickMap = {};
+    var pickOrder = [];
+    rawPickList.forEach(function(row) {
+      var uid = String(row.Machine_ID || row.machineId || row.unit || 'Unknown');
+      if (!pickMap[uid]) {
+        pickMap[uid] = {
+          machineId: uid,
+          machineName: row.Machine_Name || row.machineName || '',
+          count: 0,
+          items: []
+        };
+        pickOrder.push(uid);
+      }
+      pickMap[uid].count++;
+      pickMap[uid].items.push(row.Part_Name || row.partName || row.description || 'Part');
+    });
+    pickList = pickOrder.map(function(uid) { return pickMap[uid]; });
+  } else {
+    pickList = rawPickList;
+  }
 
   var recentChanges = Array.isArray(d.recentChanges) ? d.recentChanges
     : (Array.isArray(d.jdeChanges) ? d.jdeChanges
     : ((typeof state !== 'undefined' && state && Array.isArray(state.syncLogs)) ? state.syncLogs.slice(0, 12) : []));
 
-  var status29Count = (kpis.status29Active !== undefined) ? kpis.status29Active : ((kpis.activeBuilds !== undefined) ? kpis.activeBuilds : builds.length);
-  var overdueCount = (kpis.overduePOs !== undefined) ? kpis.overduePOs : ((kpis.overduePos !== undefined) ? kpis.overduePos : overdueItems.filter(function(x) { return String(x.status || x.Status || '').toLowerCase().indexOf('overdue') !== -1; }).length);
-  var noPoCount = (kpis.noPO !== undefined) ? kpis.noPO : ((kpis.noPo !== undefined) ? kpis.noPo : 0);
-  var pickReadyCount = (kpis.storesPickReady !== undefined) ? kpis.storesPickReady : ((kpis.pickReady !== undefined) ? kpis.pickReady : pickList.reduce(function(acc, u) { return acc + (u.count || (Array.isArray(u.items) ? u.items.length : 1)); }, 0));
-  var borrowCount = (kpis.borrowOptions !== undefined) ? kpis.borrowOptions : overdueItems.filter(function(x) { return Boolean(x.borrowText) || /BORROW:/i.test(String(x.notes || x.Notes || '')); }).length;
+  var getIssueKind = function(item) {
+    return String(item.Issue_Type || item.issueType || item.Status || item.status || '').trim();
+  };
+
+  var status29Count = (kpis.activeStatus29Count !== undefined) ? kpis.activeStatus29Count
+    : ((kpis.status29Active !== undefined) ? kpis.status29Active
+    : ((kpis.activeBuilds !== undefined) ? kpis.activeBuilds : builds.length));
+
+  var overdueCount = (kpis.overduePoCount !== undefined) ? kpis.overduePoCount
+    : ((kpis.overduePOs !== undefined) ? kpis.overduePOs
+    : ((kpis.overduePos !== undefined) ? kpis.overduePos
+    : overdueItems.filter(function(x) { return getIssueKind(x).toLowerCase().indexOf('overdue') !== -1; }).length));
+
+  var lateCount = (kpis.latePoCount !== undefined) ? kpis.latePoCount
+    : overdueItems.filter(function(x) {
+        var k = getIssueKind(x).toLowerCase();
+        return k === 'late po' || k === 'late';
+      }).length;
+
+  var dueSoon7dCount = (kpis.dueSoon7dCount !== undefined) ? kpis.dueSoon7dCount
+    : overdueItems.filter(function(x) {
+        var k = getIssueKind(x).toLowerCase();
+        return k === 'due within 7d' || k.indexOf('7d') !== -1 || k.indexOf('due soon') !== -1;
+      }).length;
+
+  var noPoCount = (kpis.noPoCount !== undefined) ? kpis.noPoCount
+    : ((kpis.noPO !== undefined) ? kpis.noPO
+    : ((kpis.noPo !== undefined) ? kpis.noPo
+    : overdueItems.filter(function(x) { return getIssueKind(x).toLowerCase() === 'no po'; }).length));
+
+  var pickReadyCount = (kpis.storesPickCount !== undefined) ? kpis.storesPickCount
+    : ((kpis.storesPickReady !== undefined) ? kpis.storesPickReady
+    : ((kpis.pickReady !== undefined) ? kpis.pickReady
+    : pickList.reduce(function(acc, u) { return acc + (u.count || (Array.isArray(u.items) ? u.items.length : 1)); }, 0)));
+
+  var borrowCount = (kpis.borrowOptionsCount !== undefined) ? kpis.borrowOptionsCount
+    : ((kpis.borrowOptions !== undefined) ? kpis.borrowOptions
+    : overdueItems.filter(function(x) { return Boolean(x.borrowOption || x.borrowText) || /BORROW:/i.test(String(x.notes || x.Notes || '')); }).length);
+
+  var watch7dAndLateTotal = lateCount + dueSoon7dCount;
+  var watchSubLabel = (lateCount > 0 || dueSoon7dCount > 0)
+    ? (lateCount + ' Late • ' + dueSoon7dCount + ' Due ≤7d')
+    : '0 Late • 0 Due ≤7d';
 
   if (subtitle) {
     subtitle.textContent = 'Tomago Workshop & Fleet Readiness Summary' + (d.generatedAt ? ' • Generated ' + d.generatedAt : '');
@@ -34966,6 +35121,11 @@ function renderMorningBriefingContent(data) {
         '<span class="briefing-kpi-label">Overdue POs</span>' +
         '<span class="briefing-kpi-value" style="color:#d93025;">' + overdueCount + '</span>' +
       '</div>' +
+      '<div class="briefing-kpi-card" style="border-top:3px solid #f59e0b;" title="' + escapeHtml(watchSubLabel) + '">' +
+        '<span class="briefing-kpi-label">7-Day Watch / Late</span>' +
+        '<span class="briefing-kpi-value" style="color:#b45309;">' + watch7dAndLateTotal + '</span>' +
+        '<span style="font-size:10px; color:var(--text-muted); font-weight:500;">' + escapeHtml(watchSubLabel) + '</span>' +
+      '</div>' +
       '<div class="briefing-kpi-card" style="border-top:3px solid #ea8600;">' +
         '<span class="briefing-kpi-label">No PO</span>' +
         '<span class="briefing-kpi-value" style="color:#b06000;">' + noPoCount + '</span>' +
@@ -34986,11 +35146,22 @@ function renderMorningBriefingContent(data) {
         var uid = b.machineId || b.Machine_ID || b.unit || '';
         var name = b.machineName || b.Machine_Name || b.name || '';
         var site = b.site || b.Location || b.Mine_Site || '-';
-        var wsFinish = b.wsFinish || b.Workshop_End_Date || b.workshopFinish || '-';
+        var wsFinish = b.wsFinish || b.Workshop_End_Date || b.Workshop_Finish_Date || b.workshopFinish || '-';
         var nextHire = b.nextHire || b.Start_Date || b.hireStart || '-';
-        var flagsArr = Array.isArray(b.flags) ? b.flags : (b.flags ? [String(b.flags)] : []);
+        var flagsArr = Array.isArray(b.flags) && b.flags.length > 0 ? b.flags : [];
+        if (flagsArr.length === 0) {
+          if (b.flags && !Array.isArray(b.flags)) {
+            flagsArr = [String(b.flags)];
+          } else {
+            if (Number(b.overduePoCount) > 0) flagsArr.push('🔴 ' + b.overduePoCount + ' Overdue PO');
+            if (Number(b.latePoCount) > 0) flagsArr.push('⚠️ ' + b.latePoCount + ' Late PO');
+            if (Number(b.noPoCount) > 0) flagsArr.push('🚨 ' + b.noPoCount + ' No PO');
+            if (Number(b.dueSoon7dCount) > 0) flagsArr.push('🕒 ' + b.dueSoon7dCount + ' Due ≤7d');
+            if (Number(b.storesPickCount) > 0) flagsArr.push('📦 ' + b.storesPickCount + ' Pick Ready');
+          }
+        }
         var flagsHtml = flagsArr.length > 0
-          ? flagsArr.map(function(f) { return '<span class="badge" style="background:var(--bg-subtle); border:1px solid var(--border-color); font-size:10.5px; margin-right:3px;">' + escapeHtml(f) + '</span>'; }).join('')
+          ? flagsArr.map(function(f) { return '<span class="badge" style="background:var(--bg-subtle); border:1px solid var(--border-color); font-size:10.5px; margin-right:3px; margin-bottom:2px; display:inline-block;">' + escapeHtml(f) + '</span>'; }).join('')
           : '<span style="color:var(--google-green-text); font-size:11px; font-weight:600;">✓ Clear</span>';
 
         return '<tr>' +
@@ -35017,14 +35188,35 @@ function renderMorningBriefingContent(data) {
       '</div>' +
     '</div>';
 
-  // 3. Overdue POs & Borrow Options List
+  // 3. Parts Radar: Overdue, Late, No-PO & 7-Day Look-Ahead
+  var renderRadarBadge = function(issueRaw) {
+    var low = String(issueRaw || '').toLowerCase();
+    if (low.indexOf('overdue') !== -1) {
+      return '<span class="badge" style="background:var(--google-red-surface); color:var(--google-red-text); border:1px solid var(--google-red-border); font-size:10.5px; font-weight:700;">🔴 Overdue PO</span>';
+    }
+    if (low === 'no po') {
+      return '<span class="badge" style="background:#fff1f2; color:#be123c; border:1px solid #fecdd3; font-size:10.5px; font-weight:700;">🚨 No PO</span>';
+    }
+    if (low.indexOf('late') !== -1) {
+      return '<span class="badge" style="background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; font-size:10.5px; font-weight:700;">⚠️ Late PO</span>';
+    }
+    if (low.indexOf('7d') !== -1 || low.indexOf('due soon') !== -1 || low.indexOf('due within') !== -1) {
+      return '<span class="badge" style="background:var(--google-amber-surface); color:var(--google-amber-text); border:1px solid var(--google-amber-border); font-size:10.5px; font-weight:700;">🕒 Due ≤7d</span>';
+    }
+    return issueRaw
+      ? '<span class="badge" style="background:var(--bg-subtle); color:var(--text-main); border:1px solid var(--border-color); font-size:10.5px;">' + escapeHtml(issueRaw) + '</span>'
+      : '';
+  };
+
   var overdueRowsHtml = overdueItems.length > 0
     ? overdueItems.map(function(item) {
         var uid = item.machineId || item.Machine_ID || '';
         var pName = item.partName || item.Part_Name || item.description || 'Part';
         var eta = item.etaDate || item.ETA_Date || '';
+        var targetDate = item.Target_Date || item.targetDate || item.Workshop_End_Date || item.wsFinish || '';
+        var issueKind = getIssueKind(item);
         var notes = String(item.notes || item.Notes || '');
-        var borrowText = item.borrowText || '';
+        var borrowText = item.borrowOption || item.borrowText || '';
         if (!borrowText) {
           var bm = notes.match(/BORROW:\s*([^|\r\n]+)/i);
           if (bm) borrowText = bm[1].trim();
@@ -35036,34 +35228,42 @@ function renderMorningBriefingContent(data) {
           });
           if (matchedPart) partId = matchedPart.Part_ID;
         }
+        var statusBadgeHtml = renderRadarBadge(issueKind);
         var borrowPill = borrowText
           ? '<span class="badge" style="background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe; font-size:10.5px;">🔄 Borrow: ' + escapeHtml(borrowText) + '</span>'
           : '';
-        var chaseBtn = partId
-          ? '<button type="button" class="btn-tiny" onclick="chaseSupplierForPart(\'' + escapeJsAttr(partId) + '\')">✉️ Chase PO</button>'
+        var actionsHtml = partId
+          ? '<button type="button" class="btn-tiny" onclick="chaseSupplierForPart(\'' + escapeJsAttr(partId) + '\')">✉️ Chase PO</button>' +
+            '<button type="button" class="btn-tiny" onclick="launchPartFollowUpEmail(\'' + escapeJsAttr(partId) + '\')">📧 Follow Up</button>'
           : '<button type="button" class="btn-tiny" onclick="closeMorningBriefingModal(); openMachineDrawer(\'' + escapeJsAttr(uid) + '\', \'parts\');">🔍 Inspect</button>';
 
+        var etaColor = (issueKind.toLowerCase().indexOf('7d') !== -1 || issueKind.toLowerCase().indexOf('due within') !== -1)
+          ? 'var(--google-amber-text)'
+          : 'var(--google-red-text)';
+
         return '<div class="briefing-list-row">' +
-                 '<div style="display:flex; flex-direction:column; gap:2px; min-width:0; flex:1;">' +
+                 '<div style="display:flex; flex-direction:column; gap:3px; min-width:0; flex:1;">' +
                    '<div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">' +
                      '<strong style="font-family:\'Roboto Mono\',monospace;">' + escapeHtml(uid) + '</strong>' +
-                     '<span>' + escapeHtml(pName) + '</span>' +
-                     (eta ? '<span style="font-size:11px; color:var(--google-red-text); font-weight:600;">ETA: ' + escapeHtml(eta) + '</span>' : '') +
+                     statusBadgeHtml +
+                     '<span style="font-weight:500;">' + escapeHtml(pName) + '</span>' +
+                     (eta ? '<span style="font-size:11px; color:' + etaColor + '; font-weight:600;">ETA: ' + escapeHtml(eta) + '</span>' : '') +
+                     (targetDate ? '<span style="font-size:11px; color:var(--text-muted); font-family:\'Roboto Mono\',monospace;">Target: ' + escapeHtml(targetDate) + '</span>' : '') +
                      borrowPill +
                    '</div>' +
                    (notes ? '<div style="font-size:11px; color:var(--text-muted);">' + escapeHtml(notes) + '</div>' : '') +
                  '</div>' +
-                 '<div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">' +
-                   chaseBtn +
+                 '<div style="display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap;">' +
+                   actionsHtml +
                  '</div>' +
                '</div>';
       }).join('')
-    : '<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:12px;">No overdue POs or borrow alerts.</div>';
+    : '<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:12px;">No overdue, late, No-PO, or 7-day look-ahead parts alerts.</div>';
 
   var overdueSectionHtml =
     '<div class="briefing-section">' +
       '<div class="briefing-section-header">' +
-        '<span>🚨 Overdue POs &amp; Borrow Options (' + overdueItems.length + ')</span>' +
+        '<span>🚨 Parts Radar: Overdue, Late, No-PO &amp; 7-Day Look-Ahead (' + overdueItems.length + ')</span>' +
       '</div>' +
       '<div class="briefing-list">' + overdueRowsHtml + '</div>' +
     '</div>';
@@ -35096,7 +35296,7 @@ function renderMorningBriefingContent(data) {
   var pickSectionHtml =
     '<div class="briefing-section">' +
       '<div class="briefing-section-header">' +
-        '<span>📦 Stores Pick List (' + pickList.length + ' unit' + (pickList.length === 1 ? '' : 's') + ')</span>' +
+        '<span>📦 Stores Pick List (' + pickList.length + ' unit' + (pickList.length === 1 ? '' : 's') + ' • ' + pickReadyCount + ' part' + (pickReadyCount === 1 ? '' : 's') + ')</span>' +
       '</div>' +
       '<div class="briefing-list">' + pickRowsHtml + '</div>' +
     '</div>';
