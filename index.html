@@ -11387,7 +11387,7 @@ body.mode-mobile .toast {
         </div>
         <div id="drawerPartsContainer">
           <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">
-            Track parts expected for this asset. Compare arrival ETAs against the machine completion date to identify late parts and follow up directly with requisitions.
+            Track parts expected for this asset. Compare arrival ETAs against the workshop finish date to identify late parts and follow up directly with requisitions.
           </div>
           <div style="display:flex; gap:6px; margin-bottom:12px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="form-input" id="newPartNameInput" placeholder="Part name / description (e.g. Hydraulic Ram Seal Kit)..." style="flex:2; min-width:180px; height:34px; font-size:12.5px;">
@@ -13112,7 +13112,7 @@ body.mode-mobile .toast {
           <label class="form-label">Expected Arrival Date (ETA) * (DD/MM/YY)</label>
           <input type="text" class="form-input" id="partEtaInput" placeholder="DD/MM/YY" maxlength="10">
           <div style="font-size:11px; color:var(--text-muted); margin-top:4px;" id="partCompletionComparisonNotice">
-            Tracks arrival date against machine completion date to identify late parts.
+            Tracks arrival date against workshop finish date to identify late parts.
           </div>
         </div>
 
@@ -15383,8 +15383,34 @@ function isPlaceholderDate(val) {
   return false;
 }
 
+/**
+ * Returns the machine's Workshop Finish Date string, falling back to Hire Start Date
+ * (mobilisation) and finally Hire Finish Date if no workshop finish date is set.
+ *
+ * @param {Object} machine - Machine object
+ * @returns {string} Date string or empty string
+ */
+function getMachineWorkshopFinishDateStr(machine) {
+  if (!machine) return "";
+  return machine.Workshop_End_Date || machine.Workshop_Finish_Date || machine.Start_Date || machine.Finish_Date || "";
+}
+
+/**
+ * Returns the machine's parsed Workshop Finish Date object (midnight local time),
+ * falling back to Hire Start Date and finally Hire Finish Date.
+ *
+ * @param {Object} machine - Machine object
+ * @returns {Date|null} Parsed Date object or null
+ */
+function getMachineWorkshopFinishDate(machine) {
+  var raw = getMachineWorkshopFinishDateStr(machine);
+  return raw ? parseAnyDate(raw) : null;
+}
+
 if (typeof window !== 'undefined') {
   window.isPlaceholderDate = isPlaceholderDate;
+  window.getMachineWorkshopFinishDateStr = getMachineWorkshopFinishDateStr;
+  window.getMachineWorkshopFinishDate = getMachineWorkshopFinishDate;
 }
 
 
@@ -16968,9 +16994,12 @@ function renderSheetAndTimeline() {
           pStone.className = 'gantt-milestone ' + pClass;
           pStone.style.left = (pDuePx + 8) + 'px';
           var etaFormatted = formatDateDMY(p.ETA_Date);
+          var summaryWsFinish = (typeof getMachineWorkshopFinishDateStr === 'function')
+            ? getMachineWorkshopFinishDateStr(m)
+            : (m.Workshop_End_Date || m.Workshop_Finish_Date || m.Start_Date || m.Finish_Date || '');
           pStone.title = '📦 Part: ' + p.Part_Name + '\nETA: ' + etaFormatted + ' (' + pLog.pillText + ')' +
             (p.Notes ? '\nDetails: ' + p.Notes : '') +
-            (m.Finish_Date ? '\nMachine Completion: ' + formatDateDMY(m.Finish_Date) : '') +
+            (summaryWsFinish ? '\nWorkshop Finish: ' + formatDateDMY(summaryWsFinish) : '') +
             '\n(Click to view machine drawer | Drag diamond to reschedule)';
 
           attachGanttDragAndResize(pStone, {
@@ -17680,9 +17709,12 @@ function renderSheetAndTimeline() {
                 pStone.className = 'gantt-milestone ' + pClass;
                 pStone.id = 'gantt-part-' + part.Part_ID;
                 pStone.style.left = (etaPx + 8) + 'px';
+                var partWsFinish = (typeof getMachineWorkshopFinishDateStr === 'function')
+                  ? getMachineWorkshopFinishDateStr(m)
+                  : (m.Workshop_End_Date || m.Workshop_Finish_Date || m.Start_Date || m.Finish_Date || '');
                 pStone.title = '📦 Part: ' + part.Part_Name + '\nETA: ' + etaFormatted + '\nStatus: ' + logStatus.pillText +
                   (part.Notes ? '\nDetails: ' + part.Notes : '') +
-                  (m.Finish_Date ? '\nMachine Completion: ' + formatDateDMY(m.Finish_Date) : '') +
+                  (partWsFinish ? '\nWorkshop Finish: ' + formatDateDMY(partWsFinish) : '') +
                   (logStatus.description ? '\n' + logStatus.description : '') +
                   '\n(Drag diamond to reschedule ETA | Click to view in drawer)';
 
@@ -19208,7 +19240,15 @@ function getPartLogisticsDetails(part) {
   var isInStock = (part.Status === "In Stock");
 
   var etaDate = part.ETA_Date ? parseAnyDate(part.ETA_Date) : null;
-  var finishDate = (machine && machine.Finish_Date) ? parseAnyDate(machine.Finish_Date) : null;
+  var finishDate = null;
+  if (machine) {
+    if (typeof getMachineWorkshopFinishDate === 'function') {
+      finishDate = getMachineWorkshopFinishDate(machine);
+    } else {
+      var rawWsFinish = machine.Workshop_End_Date || machine.Workshop_Finish_Date || machine.Start_Date || machine.Finish_Date || '';
+      finishDate = rawWsFinish ? parseAnyDate(rawWsFinish) : null;
+    }
+  }
 
   var todayMid = new Date();
   todayMid.setHours(0, 0, 0, 0);
@@ -19484,7 +19524,7 @@ function renderPartsFollowUpView() {
   html += '        <span class="parts-kpi-label">Active Parts</span>';
   html += '        <span class="parts-kpi-value kpi-val-blue">' + totalActive + '</span>';
   html += '      </div>';
-  html += '      <div class="parts-kpi-card ' + (currentFilter === 'CRITICAL_LATE' ? 'active' : '') + '" onclick="setPartsFilter(\'CRITICAL_LATE\')" title="Filter by Critical Late (+days post-comp)">';
+  html += '      <div class="parts-kpi-card ' + (currentFilter === 'CRITICAL_LATE' ? 'active' : '') + '" onclick="setPartsFilter(\'CRITICAL_LATE\')" title="Filter by Critical Late (+days past workshop finish)">';
   html += '        <span class="parts-kpi-label">⚠️ Critical Late</span>';
   html += '        <span class="parts-kpi-value kpi-val-red">' + totalCriticalLate + '</span>';
   html += '      </div>';
@@ -19510,7 +19550,7 @@ function renderPartsFollowUpView() {
   html += '    <div class="parts-filter-row">';
   html += '      <div class="parts-filter-chips">';
   html += '        <button type="button" class="parts-filter-chip ' + (currentFilter === 'ACTIVE' ? 'active' : '') + '" onclick="setPartsFilter(\'ACTIVE\')">Active &amp; Follow-Up Needed <span class="chip-count">(' + totalActive + ')</span></button>';
-  html += '        <button type="button" class="parts-filter-chip ' + (currentFilter === 'CRITICAL_LATE' ? 'active' : '') + '" onclick="setPartsFilter(\'CRITICAL_LATE\')">⚠️ Critical Late (Post-Comp) <span class="chip-count">(' + totalCriticalLate + ')</span></button>';
+  html += '        <button type="button" class="parts-filter-chip ' + (currentFilter === 'CRITICAL_LATE' ? 'active' : '') + '" onclick="setPartsFilter(\'CRITICAL_LATE\')">⚠️ Critical Late (Past Workshop) <span class="chip-count">(' + totalCriticalLate + ')</span></button>';
   html += '        <button type="button" class="parts-filter-chip ' + (currentFilter === 'OVERDUE' ? 'active' : '') + '" onclick="setPartsFilter(\'OVERDUE\')">🚨 Overdue ETA <span class="chip-count">(' + totalOverdue + ')</span></button>';
   html += '        <button type="button" class="parts-filter-chip ' + (currentFilter === 'PENDING' ? 'active' : '') + '" onclick="setPartsFilter(\'PENDING\')">⏱️ In Transit / Pending <span class="chip-count">(' + totalPending + ')</span></button>';
   html += '        <button type="button" class="parts-filter-chip ' + (currentFilter === 'FOLLOWED_UP' ? 'active' : '') + '" onclick="setPartsFilter(\'FOLLOWED_UP\')">📧 Followed Up <span class="chip-count">(' + totalFollowedUp + ')</span></button>';
@@ -19542,7 +19582,12 @@ function renderPartsFollowUpView() {
       var machineId = p.Machine_ID || '';
       var machineName = (m && m.Machine_Name) ? m.Machine_Name : ('Machine ' + machineId);
       var machineLoc = (m && (m.Location || m.Mine_Site)) ? (m.Location || m.Mine_Site) : '';
-      var compFormatted = info.finishDate ? formatDateDMY(info.finishDate) : (m && m.Finish_Date ? formatDateDMY(m.Finish_Date) : '');
+      var wsFinishFallbackStr = m
+        ? ((typeof getMachineWorkshopFinishDateStr === 'function')
+            ? getMachineWorkshopFinishDateStr(m)
+            : (m.Workshop_End_Date || m.Workshop_Finish_Date || m.Start_Date || m.Finish_Date || ''))
+        : '';
+      var compFormatted = info.finishDate ? formatDateDMY(info.finishDate) : (wsFinishFallbackStr ? formatDateDMY(wsFinishFallbackStr) : '');
       var etaFormatted = p.ETA_Date ? formatDateDMY(p.ETA_Date) : '';
 
       var cardBorderClass = '';
@@ -19581,7 +19626,7 @@ function renderPartsFollowUpView() {
       html += '          </div>';
       html += '        </div>'; // .parts-card-header
 
-      // Card Main: Part Title, ID, ETA vs Comp Banner, Notes
+      // Card Main: Part Title, ID, ETA vs Workshop Finish Banner, Notes
       html += '        <div class="parts-card-body">';
       html += '          <div class="parts-title-row-inner">';
       html += '            <span class="parts-box-icon">📦</span>';
@@ -19591,14 +19636,14 @@ function renderPartsFollowUpView() {
       html += '            </div>';
       html += '          </div>';
 
-      // ETA vs Machine Completion Date comparison
+      // ETA vs Workshop Finish Date comparison
       html += '          <div class="parts-dates-strip">';
       html += '            <div class="parts-date-field">';
       html += '              <span class="parts-date-label">Expected ETA:</span>';
       html += '              <span class="parts-date-val">' + (etaFormatted || '<em class="text-muted">Not Set</em>') + '</span>';
       html += '            </div>';
       html += '            <div class="parts-date-field">';
-      html += '              <span class="parts-date-label">Machine Finish:</span>';
+      html += '              <span class="parts-date-label">Workshop Finish:</span>';
       html += '              <span class="parts-date-val">' + (compFormatted || '<em class="text-muted">Not Scheduled</em>') + '</span>';
       html += '            </div>';
       html += '          </div>';
@@ -19608,7 +19653,7 @@ function renderPartsFollowUpView() {
       if (info.isCriticalLate) {
         html += '            <div class="parts-comp-badge badge-critical-late">';
         html += '              <span class="badge-icon">⚠️</span>';
-        html += '              <span>Arrives <strong>+' + info.criticalLateDays + ' days AFTER</strong> machine completion!' + (compFormatted ? ' (' + compFormatted + ')' : '') + '</span>';
+        html += '              <span>Arrives <strong>+' + info.criticalLateDays + ' days AFTER</strong> workshop finish!' + (compFormatted ? ' (' + compFormatted + ')' : '') + '</span>';
         html += '            </div>';
       }
       if (info.isOverdue) {
@@ -19620,7 +19665,7 @@ function renderPartsFollowUpView() {
       if (info.isOnTrack) {
         html += '            <div class="parts-comp-badge badge-ontrack">';
         html += '              <span class="badge-icon">✔</span>';
-        html += '              <span>On track (<strong>' + info.bufferDays + ' days buffer</strong> before completion)</span>';
+        html += '              <span>On track (<strong>' + info.bufferDays + ' days buffer</strong> before workshop finish)</span>';
         html += '            </div>';
       }
       if (info.isReceived) {
@@ -26342,12 +26387,16 @@ function launchPartFollowUpEmail(partId) {
   var machine = state.machines.find(function(m) { return String(m.Machine_ID) === String(part.Machine_ID); }) || {
     Machine_ID: part.Machine_ID,
     Machine_Name: "Machine " + part.Machine_ID,
+    Workshop_End_Date: "",
+    Workshop_Finish_Date: "",
+    Start_Date: "",
     Finish_Date: ""
   };
 
   var partName = part.Part_Name || "Part";
   var etaStr = formatDateDMY(part.ETA_Date) || "Not set";
-  var compStr = formatDateDMY(machine.Finish_Date) || "Not scheduled";
+  var wsFinishRaw = (typeof getMachineWorkshopFinishDateStr === 'function') ? getMachineWorkshopFinishDateStr(machine) : (machine.Workshop_End_Date || machine.Workshop_Finish_Date || machine.Start_Date || machine.Finish_Date || "");
+  var compStr = formatDateDMY(wsFinishRaw) || "Not scheduled";
 
   var to = "requisitions@bisindustries.com";
   var cc = "brett.matthews@bisindustries.com; daniel.tillitzki@bisindustries.com";
@@ -26355,7 +26404,7 @@ function launchPartFollowUpEmail(partId) {
 
   var body = 
     "Hi Requisitions,\r\n\r\n" +
-    "I am just following up " + partName + " as its current ETA is " + etaStr + " and the machines completion date is " + compStr + ".\r\n\r\n" +
+    "I am just following up " + partName + " as its current ETA is " + etaStr + " and the machine's workshop finish date is " + compStr + ".\r\n\r\n" +
     "Machine: " + machine.Machine_ID + (machine.Machine_Name ? " (" + machine.Machine_Name + ")" : "") + "\r\n" +
     "Location: " + (machine.Location || "Site") + "\r\n\r\n" +
     "Thank you,";
@@ -27444,9 +27493,11 @@ function getPartLogisticsStatus(part, machine) {
   var today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  var finishDate = machine && machine.Finish_Date ? parseAnyDate(machine.Finish_Date) : null;
+  var finishDate = (typeof getMachineWorkshopFinishDate === 'function')
+    ? getMachineWorkshopFinishDate(machine)
+    : (machine ? parseAnyDate(machine.Workshop_End_Date || machine.Workshop_Finish_Date || machine.Start_Date || machine.Finish_Date) : null);
 
-  // Comparison 1: Does ETA arrive AFTER machine completion date?
+  // Comparison 1: Does ETA arrive AFTER workshop finish date?
   if (finishDate) {
     var diffTime = etaDate.getTime() - finishDate.getTime();
     var diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
@@ -27455,9 +27506,9 @@ function getPartLogisticsStatus(part, machine) {
         status: "Late",
         isLate: true,
         pillClass: "badge-overdue",
-        pillText: "⚠️ Late (+" + diffDays + "d post-comp)",
+        pillText: "⚠️ Late (+" + diffDays + "d post-ws)",
         diffDays: diffDays,
-        description: "Arrives " + diffDays + " days AFTER machine completion (" + formatDateDMY(finishDate) + ")!"
+        description: "Arrives " + diffDays + " days AFTER workshop finish (" + formatDateDMY(finishDate) + ")!"
       };
     }
   }
@@ -27477,7 +27528,7 @@ function getPartLogisticsStatus(part, machine) {
 
   // Comparison 3: On Track
   var daysToEta = Math.ceil((etaDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-  var compNote = finishDate ? " (" + Math.ceil((finishDate.getTime() - etaDate.getTime()) / (1000 * 60 * 60 * 24)) + "d before completion)" : "";
+  var compNote = finishDate ? " (" + Math.ceil((finishDate.getTime() - etaDate.getTime()) / (1000 * 60 * 60 * 24)) + "d before workshop finish)" : "";
   return {
     status: "On Track",
     isLate: false,
@@ -27535,7 +27586,10 @@ function renderDrawerPartsList(machine) {
     var logStatus = getPartLogisticsStatus(part, machine);
     var isLate = logStatus.isLate;
     var etaFormatted = formatDateDMY(part.ETA_Date);
-    var compFormatted = formatDateDMY(machine.Finish_Date) || "Not set";
+    var wsFinishRaw = (typeof getMachineWorkshopFinishDateStr === 'function')
+      ? getMachineWorkshopFinishDateStr(machine)
+      : (machine ? (machine.Workshop_End_Date || machine.Workshop_Finish_Date || machine.Start_Date || machine.Finish_Date || "") : "");
+    var compFormatted = formatDateDMY(wsFinishRaw) || "Not set";
 
     var card = document.createElement('div');
     card.className = "booking-card";
@@ -27566,7 +27620,7 @@ function renderDrawerPartsList(machine) {
       '</div>' +
       '<div class="booking-card-meta">' +
         '<span>Expected Arrival: <strong>' + (etaFormatted || 'No ETA') + '</strong></span>' +
-        '<span>Machine Completion: <strong>' + compFormatted + '</strong></span>' +
+        '<span>Workshop Finish: <strong>' + compFormatted + '</strong></span>' +
       '</div>' +
       '<div style="font-size:11.5px; font-weight:500; color:' + (isLate ? 'var(--google-red-text)' : 'var(--google-green-text)') + '; margin-top:2px;">' +
         escapeHtml(logStatus.description) +
@@ -27674,7 +27728,7 @@ function openBulkOverduePartsEmail(machineId) {
       lines.push("Scope: Supervisors — " + selectedSups.join(", "));
     }
   } else {
-    var wsFinish = machine ? (formatDateDMY(machine.Workshop_End_Date || machine.Workshop_Finish_Date) || "Not set") : "Not set";
+    var wsFinish = machine ? (formatDateDMY(getMachineWorkshopFinishDateStr(machine)) || "Not set") : "Not set";
     var nextSite = machine ? (machine.Location || machine.Mine_Site || "Unassigned") : "Unassigned";
     var nextHireDate = machine ? (formatDateDMY(machine.Start_Date) || "TBD") : "TBD";
     lines.push("Could we please get an urgent delivery status update and revised ETAs for the following " + items.length + " part(s) past their promised date for " + machineId + " (" + mName + ")?");
@@ -31470,17 +31524,26 @@ function updatePartModalNotice() {
   var m = state.machines.find(function(item) { return String(item.Machine_ID) === String(mId); });
   var etaStr = (document.getElementById('partEtaInput').value || '').trim();
 
-  if (!m || !m.Finish_Date) {
-    notice.innerHTML = 'Tracks arrival date against machine completion date. (Machine completion date not scheduled yet).';
+  var wsFinishRaw = (typeof getMachineWorkshopFinishDateStr === 'function')
+    ? getMachineWorkshopFinishDateStr(m)
+    : (m ? (m.Workshop_End_Date || m.Workshop_Finish_Date || m.Start_Date || m.Finish_Date || '') : '');
+
+  if (!m || !wsFinishRaw) {
+    notice.innerHTML = 'Tracks arrival date against workshop finish date. (Workshop finish date not scheduled yet).';
     notice.style.color = 'var(--text-muted)';
     return;
   }
 
-  var compDate = parseAnyDate(m.Finish_Date);
+  var compDate = parseAnyDate(wsFinishRaw);
+  if (!compDate) {
+    notice.innerHTML = 'Tracks arrival date against workshop finish date. (Workshop finish date not scheduled yet).';
+    notice.style.color = 'var(--text-muted)';
+    return;
+  }
   var compFormatted = formatDateDMY(compDate);
 
   if (!etaStr) {
-    notice.innerHTML = 'Machine <strong>' + m.Machine_ID + '</strong> completion date is <strong>' + compFormatted + '</strong>. Enter an ETA to check if part will arrive late.';
+    notice.innerHTML = 'Machine <strong>' + m.Machine_ID + '</strong> workshop finish date is <strong>' + compFormatted + '</strong>. Enter an ETA to check if part will arrive late.';
     notice.style.color = 'var(--text-muted)';
     return;
   }
@@ -31494,9 +31557,9 @@ function updatePartModalNotice() {
 
   var diffDays = Math.ceil((etaDate.getTime() - compDate.getTime()) / (1000 * 60 * 60 * 24));
   if (diffDays > 0) {
-    notice.innerHTML = '<span style="color:#d93025; font-weight:600;">⚠️ Arrives ' + diffDays + ' days AFTER machine completion (' + compFormatted + ')! Late follow-up recommended.</span>';
+    notice.innerHTML = '<span style="color:#d93025; font-weight:600;">⚠️ Arrives ' + diffDays + ' days AFTER workshop finish (' + compFormatted + ')! Late follow-up recommended.</span>';
   } else {
-    notice.innerHTML = '<span style="color:#137333; font-weight:600;">✔ Arrives on schedule ' + Math.abs(diffDays) + ' days before machine completion (' + compFormatted + ').</span>';
+    notice.innerHTML = '<span style="color:#137333; font-weight:600;">✔ Arrives on schedule ' + Math.abs(diffDays) + ' days before workshop finish (' + compFormatted + ').</span>';
   }
 }
 
