@@ -23430,7 +23430,17 @@ function runLiveJdeBridgeSync() {
       var byWo = {};
       childWos.forEach(function(w) { byWo[String(w.woNumber)] = w; });
 
+      var parseJdeHrs = function(val) {
+        if (val === undefined || val === null) return NaN;
+        var s = String(val).replace(/,/g, "").trim();
+        if (s === "") return NaN;
+        return parseFloat(s);
+      };
+
       var updatedWos = 0;
+      var wosWithActField = 0;
+      var totalEstHrs = 0;
+      var totalActHrs = 0;
       var woGateMap = {};
       var syncedTaskPatches = [];
       (state.rebuildTasks || []).forEach(function(t) {
@@ -23440,9 +23450,22 @@ function runLiveJdeBridgeSync() {
           var liveWo = byWo[String(t.JDE_WO)];
           if (liveWo) {
             t.JDE_Status = String(liveWo.status || t.JDE_Status || "");
-            if (Number(liveWo.est_hrs) > 0) t.Planned_Hrs = Number(liveWo.est_hrs);
-            if (Number(liveWo.act_hrs) >= 0) t.Actual_Hrs = Number(liveWo.act_hrs);
+            var rawEst = (liveWo.est_hrs !== undefined && liveWo.est_hrs !== null)
+              ? liveWo.est_hrs
+              : (liveWo.estimatedHours !== undefined ? liveWo.estimatedHours : liveWo.hrso);
+            var rawAct = (liveWo.act_hrs !== undefined && liveWo.act_hrs !== null)
+              ? liveWo.act_hrs
+              : (liveWo.actualHours !== undefined ? liveWo.actualHours : liveWo.hrsa);
+            var estVal = parseJdeHrs(rawEst);
+            var actVal = parseJdeHrs(rawAct);
+            if (!isNaN(estVal) && estVal > 0) t.Planned_Hrs = estVal;
+            if (!isNaN(actVal) && actVal >= 0) {
+              t.Actual_Hrs = actVal;
+              wosWithActField++;
+            }
             if (String(liveWo.status) === "90" || liveWo.isClosed) t.Status = "Completed";
+            totalEstHrs += (Number(t.Planned_Hrs) || 0);
+            totalActHrs += (Number(t.Actual_Hrs) || 0);
             syncedTaskPatches.push({
               Task_ID: t.Task_ID,
               JDE_Status: t.JDE_Status,
@@ -23462,8 +23485,10 @@ function runLiveJdeBridgeSync() {
         });
         _rebuildPartsLiveRebuildId = proj ? proj.Rebuild_ID : "";
       }
-      if (typeof REBUILD_27910967_JDE_SNAPSHOT !== "undefined" && data.syncedAt) {
-        REBUILD_27910967_JDE_SNAPSHOT.syncedAt = data.syncedAt;
+      if (typeof REBUILD_27910967_JDE_SNAPSHOT !== "undefined" && REBUILD_27910967_JDE_SNAPSHOT) {
+        if (data.syncedAt) REBUILD_27910967_JDE_SNAPSHOT.syncedAt = data.syncedAt;
+        REBUILD_27910967_JDE_SNAPSHOT.totalActHrs = totalActHrs;
+        if (totalEstHrs > 0) REBUILD_27910967_JDE_SNAPSHOT.totalEstHrs = totalEstHrs;
       }
       saveLocalRebuildBackup();
       renderRebuildModeView();
@@ -23484,10 +23509,14 @@ function runLiveJdeBridgeSync() {
           .withFailureHandler(function(err) { console.warn("Rebuild_Parts sheet save failed:", err); })
           .saveRebuildPartsSnapshot({ rebuildId: proj.Rebuild_ID, parts: _rebuildPartsLive, syncedAt: data.syncedAt || "" });
       }
+      var hrsSummary = totalActHrs.toFixed(1) + "h Actual / " + totalEstHrs.toFixed(1) + "h Est";
+      var missingActHint = (updatedWos > 0 && wosWithActField === 0)
+        ? " (Note: bridge did not return HRSA actual hours — update Tampermonkey jde-bridge.user.js & restart Start_JDE_Bridge.bat)"
+        : "";
       if (logEl) {
-        logEl.textContent = "✅ Live Sync Complete (" + (data.syncedAt || "now") + "): Updated " + updatedWos + " WOs & " + ((data.parts || []).length) + " parts with live 41715 stock & ALL Open PO ETAs (saved to Google Sheets)!";
+        logEl.textContent = "✅ Live Sync Complete (" + (data.syncedAt || "now") + "): Updated " + updatedWos + " WOs (" + hrsSummary + ") & " + ((data.parts || []).length) + " parts (saved to Google Sheets)!" + missingActHint;
       }
-      showToast("Live JDE sync complete (" + updatedWos + " WOs, " + ((data.parts || []).length) + " parts)!", "success");
+      showToast("Live JDE sync complete: " + updatedWos + " WOs (" + hrsSummary + "), " + ((data.parts || []).length) + " parts!", "success");
     })
     .catch(function(err) {
       if (logEl) {
