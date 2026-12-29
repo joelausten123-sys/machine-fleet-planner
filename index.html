@@ -28661,14 +28661,15 @@ function renderDrawerLabourCard(machine) {
     '</div>' +
     '<div class="drw-labour-meta">' +
       statusMetaHtml +
-      '<span>JDE F0911 (T2/T4) vs F4801</span>' +
+      '<span>JDE F0911 (T2/T4) vs F3111 (L)</span>' +
     '</div>';
 }
 
 /**
- * Pulls live JDE F4801 estimated hours & F0911 actual labour hours (DCT T2/T4)
- * for the currently inspected machine via the local Tampermonkey JDE Bridge (:18923),
- * updates local state, and persists to Google Sheets via updateMachineLabourHours().
+ * Pulls live JDE F3111 (Item 'L') estimated labour hours (with F4801.HRSO fallback)
+ * & F0911 actual labour hours (DCT T2/T4) for the currently inspected machine via
+ * the local Tampermonkey JDE Bridge (:18923), updates local state, and persists
+ * to Google Sheets via updateMachineLabourHours().
  */
 function syncDrawerMachineLabourLive() {
   var machine = state.selectedMachine;
@@ -28744,7 +28745,7 @@ function syncDrawerMachineLabourLive() {
     "  matchType: 'MATCH_ALL',",
     "  condition: [{ controlId: 'F4801.PARS', operator: 'EQUAL', value: [{ content: wsNo, specialValueId: 'LITERAL' }] }]",
     "}, 500);",
-    "let estHrs = 0;",
+    "let estHrsoHrs = 0;",
     "const childWos = [];",
     "const seenWo = {};",
     "for (const r of (woRes.rows || [])) {",
@@ -28754,8 +28755,25 @@ function syncDrawerMachineLabourLive() {
     "  if (!doco || seenWo[doco]) continue;",
     "  seenWo[doco] = true;",
     "  childWos.push(doco);",
-    "  estHrs += parseFloat(String(unwrap(r.F4801_HRSO) || '0').replace(/,/g, '')) || 0;",
+    "  estHrsoHrs += parseFloat(String(unwrap(r.F4801_HRSO) || '0').replace(/,/g, '')) || 0;",
     "}",
+    "let estF3111Hrs = 0;",
+    "for (let i = 0; i < childWos.length; i += 20) {",
+    "  const f3111Chunk = childWos.slice(i, i + 20);",
+    "  const f3111Res = await callBrowse('F3111', 'F3111.DOCO|F3111.LITM|F3111.UORG', {",
+    "    matchType: 'MATCH_ALL',",
+    "    condition: [",
+    "      { controlId: 'F3111.DOCO', operator: 'LIST', value: f3111Chunk.map((wo) => ({ content: String(wo), specialValueId: 'LITERAL' })) },",
+    "      { controlId: 'F3111.LITM', operator: 'EQUAL', value: [{ content: 'L', specialValueId: 'LITERAL' }] }",
+    "    ]",
+    "  }, 2000);",
+    "  for (const r of (f3111Res.rows || [])) {",
+    "    const litm = String(unwrap(r.F3111_LITM) || '').trim().toUpperCase();",
+    "    if (litm !== 'L') continue;",
+    "    estF3111Hrs += parseFloat(String(unwrap(r.F3111_UORG) || '0').replace(/,/g, '')) || 0;",
+    "  }",
+    "}",
+    "const estHrs = estF3111Hrs > 0 ? Math.round(estF3111Hrs * 100) / 100 : Math.round(estHrsoHrs * 100) / 100;",
     "let actHrs = 0;",
     "const ingestF0911 = (rows) => {",
     "  for (const r of rows) {",
@@ -28785,8 +28803,8 @@ function syncDrawerMachineLabourLive() {
     "return {",
     "  wsNo: wsNo,",
     "  woCount: childWos.length,",
-    "  estHrs: Math.round(estHrs * 10) / 10,",
-    "  actHrs: Math.round(actHrs * 10) / 10",
+    "  estHrs: estHrs,",
+    "  actHrs: Math.round(actHrs * 100) / 100",
     "};"
   ].join("\n");
 
