@@ -267,7 +267,7 @@ header {
   background: var(--bg-subtle);
   border: 1px solid transparent;
   border-radius: 18px;
-  padding: 0 14px 0 38px;
+  padding: 0 34px 0 38px;
   font-family: 'Google Sans Text', Roboto, sans-serif;
   font-size: 13px;
   color: var(--text-main);
@@ -291,6 +291,29 @@ header {
   pointer-events: none;
   display: flex;
   align-items: center;
+}
+.btn-clear-search {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.btn-clear-search:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 
 /* Google Action Buttons */
@@ -10614,7 +10637,8 @@ body.mode-mobile .toast {
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </span>
-        <input type="text" class="search-box" id="searchInput" placeholder="Search machines, statutory, notes..." oninput="handleSearchInput()">
+        <input type="text" class="search-box" id="searchInput" placeholder="Search machines, statutory, notes..." oninput="handleSearchInput(this.value)" onkeydown="handleSearchKeydown(event)">
+        <button type="button" id="btnClearSearch" class="btn-clear-search" onclick="clearGlobalSearch()" title="Clear search" aria-label="Clear search" style="display:none;">&times;</button>
       </div>
 
       <!-- Right Zone: Tidy Action Cluster -->
@@ -10853,7 +10877,7 @@ body.mode-mobile .toast {
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </span>
-        <input type="text" class="search-box mobile-search-input" id="mobileSearchInput" placeholder="Search machines, statutory requirements, notes..." oninput="handleMobileSearchInput(this.value)">
+        <input type="text" class="search-box mobile-search-input" id="mobileSearchInput" placeholder="Search machines, statutory requirements, notes..." oninput="handleMobileSearchInput(this.value)" onkeydown="handleSearchKeydown(event)">
         <button type="button" class="btn-mobile-search-close" onclick="closeMobileSearch()" title="Close Search">✕</button>
       </div>
     </div>
@@ -13987,12 +14011,7 @@ function closeMobileSearch() {
 }
 
 function handleMobileSearchInput(val) {
-  var mainInput = document.getElementById('searchInput');
-  if (mainInput) {
-    mainInput.value = val;
-  }
-  updateMobileFilterBadge();
-  handleSearchInput();
+  handleSearchInput(val);
 }
 
 function toggleMobileFilters() {
@@ -14019,6 +14038,10 @@ function resetAllMobileFilters() {
   var mobSearchIn = document.getElementById('mobileSearchInput');
   if (searchIn) searchIn.value = '';
   if (mobSearchIn) mobSearchIn.value = '';
+  var clearBtn = document.getElementById('btnClearSearch');
+  if (clearBtn) clearBtn.style.display = 'none';
+  state.summarySearchTerm = '';
+  state.partsSearchTerm = '';
 
   var quickJump = document.getElementById('quickJumpAsset');
   if (quickJump) quickJump.value = '';
@@ -14224,20 +14247,106 @@ if (document.readyState === 'loading') {
 }
 
 var searchDebounceTimer = null;
-function handleSearchInput() {
+
+function handleSearchInput(explicitVal) {
+  var mainSearch = document.getElementById('searchInput');
+  var mobSearch = document.getElementById('mobileSearchInput');
+  var val;
+  if (typeof explicitVal === 'string') {
+    val = explicitVal;
+  } else if (mobSearch && document.activeElement === mobSearch) {
+    val = mobSearch.value;
+  } else if (mainSearch) {
+    val = mainSearch.value;
+  } else if (mobSearch) {
+    val = mobSearch.value;
+  } else {
+    val = '';
+  }
+
+  if (mainSearch && mainSearch.value !== val) mainSearch.value = val;
+  if (mobSearch && mobSearch.value !== val) mobSearch.value = val;
+
+  var clearBtn = document.getElementById('btnClearSearch');
+  if (clearBtn) {
+    clearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
+  }
+
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(function() {
+    if (state.currentView === 'daily' || state.currentView === 'weekly') {
+      state.summarySearchTerm = val;
+    } else if (state.currentView === 'parts') {
+      state.partsSearchTerm = val;
+    }
+    if (typeof renderApp === 'function') renderApp();
+    if (typeof updateMobileFilterBadge === 'function') updateMobileFilterBadge();
+  }, 150);
+}
+
+function clearGlobalSearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  var mainSearch = document.getElementById('searchInput');
+  var mobSearch = document.getElementById('mobileSearchInput');
+  if (mainSearch) mainSearch.value = '';
+  if (mobSearch) mobSearch.value = '';
+  state.summarySearchTerm = '';
+  state.partsSearchTerm = '';
+  var clearBtn = document.getElementById('btnClearSearch');
+  if (clearBtn) clearBtn.style.display = 'none';
+  if (typeof renderApp === 'function') renderApp();
+  if (typeof updateMobileFilterBadge === 'function') updateMobileFilterBadge();
+}
+
+function handleSearchKeydown(e) {
+  if (!e) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    clearGlobalSearch();
+    return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
     var mainSearch = document.getElementById('searchInput');
     var mobSearch = document.getElementById('mobileSearchInput');
-    if (mainSearch && mobSearch) {
-      if (document.activeElement === mainSearch && mobSearch.value !== mainSearch.value) {
-        mobSearch.value = mainSearch.value;
-      } else if (document.activeElement === mobSearch && mainSearch.value !== mobSearch.value) {
-        mainSearch.value = mobSearch.value;
+    var val = (e.target && typeof e.target.value === 'string')
+      ? e.target.value
+      : ((mainSearch && mainSearch.value) || (mobSearch && mobSearch.value) || '');
+
+    if (mainSearch && mainSearch.value !== val) mainSearch.value = val;
+    if (mobSearch && mobSearch.value !== val) mobSearch.value = val;
+    var clearBtn = document.getElementById('btnClearSearch');
+    if (clearBtn) clearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
+
+    if (state.currentView === 'daily' || state.currentView === 'weekly') {
+      state.summarySearchTerm = val;
+    } else if (state.currentView === 'parts') {
+      state.partsSearchTerm = val;
+    }
+    if (typeof renderApp === 'function') renderApp();
+    if (typeof updateMobileFilterBadge === 'function') updateMobileFilterBadge();
+
+    var norm = String(val || '').trim().toLowerCase().replace(/[\s-]+/g, '');
+    if (norm && Array.isArray(state.machines)) {
+      var match = state.machines.find(function(m) {
+        var mNorm = String(m && m.Machine_ID ? m.Machine_ID : '').trim().toLowerCase().replace(/[\s-]+/g, '');
+        if (!mNorm) return false;
+        if (mNorm === norm) return true;
+        if (/^\d+$/.test(norm) && mNorm.replace(/^[a-z]+/, '') === norm) return true;
+        return false;
+      });
+      if (match && typeof openMachineDrawer === 'function') {
+        openMachineDrawer(match.Machine_ID);
       }
     }
-    renderApp();
-  }, 250);
+  }
 }
 
 var DEFAULT_MACHINE_TYPES = [
@@ -15913,6 +16022,7 @@ function filterByKpi(kpiType) {
     var typeSel = document.getElementById('filterMachineType'); if (typeSel) typeSel.value = 'ALL';
     var hireSel = document.getElementById('filterHireWindow'); if (hireSel) hireSel.value = '';
     var searchInp = document.getElementById('searchInput'); if (searchInp) searchInp.value = '';
+    var mobSearchInp = document.getElementById('mobileSearchInput'); if (mobSearchInp) mobSearchInp.value = '';
     var cTot = document.getElementById('kpiCardTotal'); if (cTot) cTot.classList.add('active');
   } else if (kpiType === 'OVERDUE') {
     if (statusSel) statusSel.value = 'Statutory Overdue';
@@ -16390,7 +16500,11 @@ function renderSheetAndTimeline() {
   timelineBody.style.width = totalPx + 'px';
   timelineBody.style.minWidth = totalPx + 'px';
 
-  var search = (document.getElementById('searchInput').value || "").toLowerCase().trim();
+  var searchEl = document.getElementById('searchInput');
+  var mobSearchEl = document.getElementById('mobileSearchInput');
+  var search = ((searchEl && searchEl.value) || (mobSearchEl && mobSearchEl.value) || "").toLowerCase().trim();
+  var searchTokens = search ? search.split(/\s+/).filter(Boolean) : [];
+  var compactSearch = search ? search.replace(/[\s\-_]+/g, '') : '';
   var typeFilter = document.getElementById('filterMachineType') ? document.getElementById('filterMachineType').value : "ALL";
   var locFilter = document.getElementById('filterLocation') ? document.getElementById('filterLocation').value : "ALL";
   var statusFilter = document.getElementById('filterStatus') ? document.getElementById('filterStatus').value : "ALL";
@@ -16400,47 +16514,50 @@ function renderSheetAndTimeline() {
 
   var filtered = state.machines.filter(function(m) {
     if (search) {
-      var baseStr = [m.Machine_ID, m.Machine_Name, m.Machine_Type, m.Location, m.Supervisor, m.Dependency_Notes, m.Serial_Number, m.Possible_Requirements].join(" ").toLowerCase();
-      var match = baseStr.indexOf(search) !== -1;
-      if (!match) {
-        var hasStat = state.statutoryTracking.some(function(t) {
-          return String(t.Machine_ID) === String(m.Machine_ID) &&
-                 ((t.Statutory_Name && t.Statutory_Name.toLowerCase().indexOf(search) !== -1) ||
-                  (t.Provider_ID && t.Provider_ID.toLowerCase().indexOf(search) !== -1));
-        });
-        if (hasStat) match = true;
+      var mIdStr = String(m.Machine_ID || '');
+      var compactId = mIdStr.toLowerCase().replace(/[\s\-_]+/g, '');
+      if (compactSearch && compactId.indexOf(compactSearch) !== -1) {
+        return true;
       }
-      if (!match) {
-        var hasElec = (state.electricalComponents || []).some(function(e) {
-          return String(e.Machine_ID) === String(m.Machine_ID) &&
-                 ((e.Component_Name && e.Component_Name.toLowerCase().indexOf(search) !== -1) ||
-                  (e.Part_Number && e.Part_Number.toLowerCase().indexOf(search) !== -1));
-        });
-        if (hasElec) match = true;
-      }
-      if (!match) {
-        var hasMech = (state.mechanicalRequirements || []).some(function(r) {
-          return String(r.Machine_ID) === String(m.Machine_ID) &&
-                 ((r.Requirement_Name && r.Requirement_Name.toLowerCase().indexOf(search) !== -1) ||
-                  (r.Code && r.Code.toLowerCase().indexOf(search) !== -1));
-        });
-        if (hasMech) match = true;
-      }
-      if (!match) {
-        var hasTask = state.toDos.some(function(n) {
-          return String(n.Machine_ID) === String(m.Machine_ID) &&
-                 (n.Task_Title && n.Task_Title.toLowerCase().indexOf(search) !== -1);
-        });
-        if (hasTask) match = true;
-      }
-      if (!match) {
-        var hasPart = (state.partsTracking || []).some(function(p) {
-          return String(p.Machine_ID) === String(m.Machine_ID) &&
-                 (p.Part_Name && p.Part_Name.toLowerCase().indexOf(search) !== -1);
-        });
-        if (hasPart) match = true;
-      }
-      if (!match) return false;
+
+      var haystackParts = [
+        m.Machine_ID, m.Machine_Name, m.Machine_Type, m.Location, m.Mine_Site,
+        m.Supervisor, m.Status, m.WX_Status, m.Start_Date,
+        m.Workshop_End_Date, m.Workshop_Finish_Date,
+        m.Dependency_Notes, m.General_Notes, m.Serial_Number, m.Possible_Requirements
+      ];
+
+      (state.statutoryTracking || []).forEach(function(t) {
+        if (String(t.Machine_ID) === mIdStr) {
+          haystackParts.push(t.Statutory_Name, t.Provider_ID, t.Notes);
+        }
+      });
+      (state.electricalComponents || []).forEach(function(e) {
+        if (String(e.Machine_ID) === mIdStr) {
+          haystackParts.push(e.Component_Name, e.Part_Number, e.Notes);
+        }
+      });
+      (state.mechanicalRequirements || []).forEach(function(r) {
+        if (String(r.Machine_ID) === mIdStr) {
+          haystackParts.push(r.Requirement_Name, r.Code, r.Notes);
+        }
+      });
+      (state.toDos || []).forEach(function(n) {
+        if (String(n.Machine_ID) === mIdStr) {
+          haystackParts.push(n.Task_Title, n.Notes);
+        }
+      });
+      (state.partsTracking || []).forEach(function(p) {
+        if (String(p.Machine_ID) === mIdStr) {
+          haystackParts.push(p.Part_Name, p.Part_ID, p.Part_Number, p.PO_Number, p.Work_Order, p.Notes);
+        }
+      });
+
+      var haystack = haystackParts.filter(Boolean).join(" ").toLowerCase();
+      var allTokensMatch = searchTokens.length > 0 && searchTokens.every(function(tok) {
+        return haystack.indexOf(tok) !== -1;
+      });
+      return allTokensMatch;
     }
 
     if (typeFilter !== "ALL" && m.Machine_Type !== typeFilter) return false;
