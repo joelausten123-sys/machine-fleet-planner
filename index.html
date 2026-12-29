@@ -2932,6 +2932,49 @@ body.theme-dark .sup-tag {
   border-color: rgba(148, 163, 184, 0.3);
 }
 
+.labour-burn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: 'Roboto Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+.labour-burn-pill.is-warn {
+  color: #92400e;
+  background: #fef3c7;
+  border-color: #fcd34d;
+}
+.labour-burn-pill.is-over {
+  color: #b91c1c;
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+body.theme-dark .labour-burn-pill {
+  color: #93c5fd;
+  background: rgba(30, 64, 175, 0.25);
+  border-color: rgba(96, 165, 250, 0.4);
+}
+body.theme-dark .labour-burn-pill.is-warn {
+  color: #fcd34d;
+  background: rgba(180, 83, 9, 0.28);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+body.theme-dark .labour-burn-pill.is-over {
+  color: #fca5a5;
+  background: rgba(185, 28, 28, 0.28);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
 /* Multi-Select Supervisor Filter Dropdown */
 #supFilterWrapper {
   position: relative;
@@ -9968,6 +10011,107 @@ body.theme-dark .spec-cat-pill.active {
   margin-bottom: 10px;
 }
 
+/* ========================================================================= */
+/* MACHINE DRAWER WORKSHOP LABOUR BURN CARD                                  */
+/* ========================================================================= */
+#drwLabourSection {
+  background: var(--bg-surface);
+  border-color: var(--border-color);
+}
+.drw-labour-stats {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.drw-labour-headline {
+  font-family: 'Google Sans', Roboto, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+.drw-labour-headline.is-warn {
+  color: var(--google-amber-text, #b06000);
+}
+.drw-labour-headline.is-over {
+  color: var(--google-red-text, #c5221f);
+}
+.drw-labour-pct {
+  font-family: 'Roboto Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--google-blue-surface);
+  color: var(--google-blue-text);
+  border: 1px solid var(--google-blue-border);
+}
+.drw-labour-pct.is-warn {
+  background: var(--google-amber-surface);
+  color: var(--google-amber-text);
+  border-color: var(--google-amber-border);
+}
+.drw-labour-pct.is-over {
+  background: var(--google-red-surface);
+  color: var(--google-red-text);
+  border-color: var(--google-red-border);
+}
+.drw-labour-bar-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  overflow: hidden;
+}
+.drw-labour-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1a73e8 0%, #34a853 100%);
+  transition: width 0.25s ease;
+}
+.drw-labour-bar-fill.is-warn {
+  background: linear-gradient(90deg, #f9ab00 0%, #ea8600 100%);
+}
+.drw-labour-bar-fill.is-over {
+  background: linear-gradient(90deg, #ea4335 0%, #c5221f 100%);
+}
+.drw-labour-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.drw-labour-over-tag {
+  color: var(--google-red-text, #c5221f);
+  font-weight: 700;
+}
+body.theme-dark .drw-labour-bar-track {
+  background: rgba(255, 255, 255, 0.08);
+}
+body.theme-dark .drw-labour-headline.is-warn {
+  color: #fdd663;
+}
+body.theme-dark .drw-labour-headline.is-over,
+body.theme-dark .drw-labour-over-tag {
+  color: #f28b82;
+}
+body.mode-mobile .drw-labour-stats {
+  gap: 4px;
+}
+@media (max-width: 768px) {
+  body:not(.mode-desktop) .drw-labour-stats {
+    gap: 4px;
+  }
+}
+
 
 
 
@@ -11194,6 +11338,20 @@ body.mode-mobile .toast {
     </div>
 
     <div class="drawer-body">
+      <!-- Workshop Labour Burn Card (JDE F0911 / F4801) -->
+      <div class="drawer-section" id="drwLabourSection">
+        <div class="drawer-section-title" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span>⏱ Workshop Labour Burn</span>
+            <span id="drwLabourWsBadge" class="badge" style="display:none;"></span>
+          </div>
+          <button type="button" class="btn btn-tonal btn-sm" id="btnSyncDrawerLabour" onclick="syncDrawerMachineLabourLive()" title="Pull live JDE F0911 actual labour hours via local bridge (:18923)">
+            ⚡ Sync Live Hours
+          </button>
+        </div>
+        <div id="drwLabourBody"></div>
+      </div>
+
       <!-- 0. Assigned Mine Site & Dual-Phase Schedule -->
       <div class="drawer-section" id="drwHireScheduleSection" style="background:var(--bg-surface); border-color:var(--border-color); box-shadow:0 1px 2px rgba(60,64,67,0.08);">
         <div class="drawer-section-title" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
@@ -14845,6 +15003,9 @@ function seedLocalData() {
       Start_Date: relDate(10),
       Finish_Date: relDate(40),
       Supervisor: "Steve Gearside",
+      Workscope_No: "27910967",
+      Labour_Budget_Hrs: 120,
+      Labour_Actual_Hrs: 42.5,
       Dependency_Notes: "Waiting on spare final drive parts delivery",
       General_Notes: "250hr service completed. Tracks inspected."
     },
@@ -14861,6 +15022,9 @@ function seedLocalData() {
       Start_Date: relDate(14),
       Finish_Date: relDate(48),
       Supervisor: "Phil Gearside",
+      Workscope_No: "27911004",
+      Labour_Budget_Hrs: 90,
+      Labour_Actual_Hrs: 81,
       Dependency_Notes: "High-pressure washdown required",
       General_Notes: "Front suspension topped up."
     },
@@ -14877,6 +15041,9 @@ function seedLocalData() {
       Start_Date: relDate(18),
       Finish_Date: relDate(55),
       Supervisor: "Steve Gearside",
+      Workscope_No: "27911042",
+      Labour_Budget_Hrs: 80,
+      Labour_Actual_Hrs: 92.5,
       Dependency_Notes: "Conveyor belt maintenance at transfer chute 4",
       General_Notes: "Cutter drum picks replaced."
     },
@@ -14893,6 +15060,9 @@ function seedLocalData() {
       Start_Date: relDate(22),
       Finish_Date: relDate(60),
       Supervisor: "Phil Gearside",
+      Workscope_No: "",
+      Labour_Budget_Hrs: 0,
+      Labour_Actual_Hrs: 0,
       Dependency_Notes: "Rotary head seals leaking",
       General_Notes: "Mast cylinders inspected."
     }
@@ -16891,11 +17061,26 @@ function renderSheetAndTimeline() {
       supTagHtml = '<span class="sup-tag" title="Supervisor: ' + escapeHtml(supFull) + '">👤 ' + escapeHtml(supShort) + '</span>';
     }
 
+    var labourBurnHtml = '';
+    var labBud = Number(m.Labour_Budget_Hrs) || 0;
+    var labAct = Number(m.Labour_Actual_Hrs) || 0;
+    if (labBud > 0 || labAct > 0) {
+      var labActDisp = Math.round(labAct * 10) / 10;
+      var labBudDisp = Math.round(labBud * 10) / 10;
+      var labCls = 'labour-burn-pill';
+      if (labBud > 0 && labAct > labBud) labCls += ' is-over';
+      else if (labBud > 0 && (labAct / labBud) >= 0.85) labCls += ' is-warn';
+      var labLabel = '⏱ ' + labActDisp + (labBud > 0 ? ('/' + labBudDisp + 'h') : 'h');
+      var labTip = 'JDE Labour (F0911): ' + labActDisp + 'h Actual / ' + labBudDisp + 'h Est' + (m.Workscope_No ? (' (WS ' + m.Workscope_No + ')') : '');
+      labourBurnHtml = '<span class="' + labCls + '" title="' + escapeHtml(labTip) + '">' + escapeHtml(labLabel) + '</span>';
+    }
+
     var mobileMetaTagsHtml = '';
     if (m.Machine_Type && m.Machine_Type !== m.Machine_Name) {
       mobileMetaTagsHtml += '<span class="machine-type-tag">' + escapeHtml(m.Machine_Type) + '</span>';
     }
     if (wxStatusBadge) mobileMetaTagsHtml += wxStatusBadge;
+    if (labourBurnHtml) mobileMetaTagsHtml += labourBurnHtml;
     if (supTagHtml) mobileMetaTagsHtml += supTagHtml;
 
     row.innerHTML = 
@@ -26846,7 +27031,8 @@ function openMachineDrawer(machineId, initialSection) {
   if (wsFIn) wsFIn.value = wsFDateStr;
   updateDrawerWorkshopDurationBadge(wsSDateStr, wsFDateStr);
 
-  // Render Hire Compliance Audit
+  // Render Workshop Labour Burn & Hire Compliance Audit
+  renderDrawerLabourCard(machine);
   renderDrawerHireComplianceAudit(machine, sDateStr, fDateStr);
 
   renderDrawerStatutoryList(machine);
@@ -28402,6 +28588,292 @@ function markStatutoryCompleteUI(trackingId) {
       })
       .markStatutoryComplete(trackingId, compDateFormatted);
   }
+}
+
+/**
+ * Renders the Workshop Labour Burn card inside the Machine Inspector Drawer.
+ * @param {Object} machine
+ */
+function renderDrawerLabourCard(machine) {
+  var bodyEl = document.getElementById('drwLabourBody');
+  var wsBadgeEl = document.getElementById('drwLabourWsBadge');
+  if (!bodyEl) return;
+
+  if (!machine) {
+    bodyEl.innerHTML = '';
+    if (wsBadgeEl) wsBadgeEl.style.display = 'none';
+    return;
+  }
+
+  var wsNo = String(machine.Workscope_No || machine.Work_Order || '').trim();
+  if (wsBadgeEl) {
+    if (wsNo) {
+      wsBadgeEl.textContent = 'WS ' + wsNo;
+      wsBadgeEl.style.display = 'inline-flex';
+      wsBadgeEl.style.background = 'var(--google-blue-surface)';
+      wsBadgeEl.style.color = 'var(--google-blue-text)';
+      wsBadgeEl.style.border = '1px solid var(--google-blue-border)';
+      wsBadgeEl.style.fontFamily = "'Roboto Mono', monospace";
+      wsBadgeEl.style.fontSize = '10.5px';
+    } else {
+      wsBadgeEl.style.display = 'none';
+    }
+  }
+
+  var bud = Number(machine.Labour_Budget_Hrs) || 0;
+  var act = Number(machine.Labour_Actual_Hrs) || 0;
+
+  if (bud <= 0 && act <= 0) {
+    bodyEl.innerHTML =
+      '<div class="drw-labour-meta" style="margin-top:0;">' +
+        '<span>Not synced yet — click <strong>⚡ Sync Live Hours</strong> to pull JDE F0911 actuals &amp; F4801 budget.</span>' +
+      '</div>';
+    return;
+  }
+
+  var pct = bud > 0 ? Math.round((act / bud) * 100) : 100;
+  var barWidth = bud > 0 ? Math.min(100, Math.max(0, (act / bud) * 100)) : 100;
+  var stateClass = (bud > 0 && act > bud) ? 'is-over' : ((bud > 0 && pct >= 85) ? 'is-warn' : '');
+  var remaining = Math.round((bud - act) * 10) / 10;
+  var overAmt = Math.round((act - bud) * 10) / 10;
+
+  var headlineText = bud > 0
+    ? (act.toFixed(1) + 'h / ' + bud.toFixed(1) + 'h')
+    : (act.toFixed(1) + 'h Actual (No Est)');
+  var pctText = bud > 0 ? (pct + '%') : 'Unbudgeted';
+
+  var statusMetaHtml = '';
+  if (bud > 0 && act > bud) {
+    statusMetaHtml = '<span class="drw-labour-over-tag">⚠️ +' + overAmt.toFixed(1) + 'h over budget</span>';
+  } else if (bud > 0) {
+    statusMetaHtml = '<span>' + remaining.toFixed(1) + 'h remaining in budget</span>';
+  } else {
+    statusMetaHtml = '<span>Actuals logged against active workscope</span>';
+  }
+
+  bodyEl.innerHTML =
+    '<div class="drw-labour-stats">' +
+      '<span class="drw-labour-headline ' + stateClass + '">' + escapeHtml(headlineText) + '</span>' +
+      '<span class="drw-labour-pct ' + stateClass + '">' + escapeHtml(pctText) + '</span>' +
+    '</div>' +
+    '<div class="drw-labour-bar-track">' +
+      '<div class="drw-labour-bar-fill ' + stateClass + '" style="width:' + barWidth.toFixed(1) + '%;"></div>' +
+    '</div>' +
+    '<div class="drw-labour-meta">' +
+      statusMetaHtml +
+      '<span>JDE F0911 (T2/T4) vs F4801</span>' +
+    '</div>';
+}
+
+/**
+ * Pulls live JDE F4801 estimated hours & F0911 actual labour hours (DCT T2/T4)
+ * for the currently inspected machine via the local Tampermonkey JDE Bridge (:18923),
+ * updates local state, and persists to Google Sheets via updateMachineLabourHours().
+ */
+function syncDrawerMachineLabourLive() {
+  var machine = state.selectedMachine;
+  if (!machine) return;
+
+  var token = '';
+  try { token = localStorage.getItem('jde_bridge_token') || ''; } catch (e) {}
+  if (!token) {
+    if (typeof openJdeSyncModal === 'function') {
+      openJdeSyncModal();
+    }
+    if (typeof showToast === 'function') {
+      showToast('Enter your JDE Bridge Token once in Rebuild Sync to enable live hours', 'info');
+    }
+    return;
+  }
+
+  var btn = document.getElementById('btnSyncDrawerLabour');
+  var origBtnHtml = btn ? btn.innerHTML : '⚡ Sync Live Hours';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '⏳ Syncing JDE...';
+  }
+
+  var unitId = String(machine.Machine_ID || '').trim().toUpperCase();
+  var existingWs = String(machine.Workscope_No || '').trim();
+
+  var execCode = [
+    "const unit = " + JSON.stringify(unitId) + ";",
+    "let wsNo = " + JSON.stringify(existingWs) + ";",
+    "const unwrap = (v) => (v && typeof v === 'object' && 'value' in v) ? v.value : v;",
+    "const callBrowse = (targetName, returnControlIDs, query, maxPageSize) => new Promise((resolve) => {",
+    "  const t = setTimeout(() => resolve({ rows: [], more: false }), 15000);",
+    "  top.AISProxy.callService({",
+    "    outputType: 'GRID_DATA',",
+    "    dataServiceType: 'BROWSE',",
+    "    targetName: targetName,",
+    "    targetType: 'table',",
+    "    findOnEntry: 'TRUE',",
+    "    maxPageSize: String(maxPageSize || 2000),",
+    "    returnControlIDs: returnControlIDs,",
+    "    query: query",
+    "  }, '/dataservice.ais', (res) => {",
+    "    clearTimeout(t);",
+    "    const key = 'fs_DATABROWSE_' + targetName;",
+    "    const gd = (res && res[key] && res[key].data && res[key].data.gridData) ? res[key].data.gridData : {};",
+    "    resolve({ rows: gd.rowset || [], more: Boolean(gd.summary && gd.summary.moreRecords) });",
+    "  });",
+    "});",
+    "if (!wsNo) {",
+    "  const wsRes = await callBrowse('F4801', 'F4801.DOCO|F4801.DCTO|F4801.TYPS|F4801.SRST|F4801.APID', {",
+    "    matchType: 'MATCH_ALL',",
+    "    condition: [",
+    "      { controlId: 'F4801.APID', operator: 'EQUAL', value: [{ content: unit, specialValueId: 'LITERAL' }] },",
+    "      { controlId: 'F4801.DCTO', operator: 'EQUAL', value: [{ content: 'WX', specialValueId: 'LITERAL' }] },",
+    "      { controlId: 'F4801.TYPS', operator: 'EQUAL', value: [{ content: 'X', specialValueId: 'LITERAL' }] }",
+    "    ]",
+    "  }, 200);",
+    "  const openWs = (wsRes.rows || []).map((r) => ({",
+    "    doco: String(unwrap(r.F4801_DOCO) || '').trim(),",
+    "    srst: String(unwrap(r.F4801_SRST) || '').trim()",
+    "  })).filter((x) => x.doco && x.srst !== '90' && x.srst !== '98' && x.srst !== '99');",
+    "  openWs.sort((a, b) => {",
+    "    const a29 = a.srst === '29' ? 0 : 1;",
+    "    const b29 = b.srst === '29' ? 0 : 1;",
+    "    if (a29 !== b29) return a29 - b29;",
+    "    return (parseInt(b.doco, 10) || 0) - (parseInt(a.doco, 10) || 0);",
+    "  });",
+    "  if (openWs.length > 0) wsNo = openWs[0].doco;",
+    "}",
+    "if (!wsNo) return { error: 'No open WX/X Workscope found in JDE for ' + unit, wsNo: '', woCount: 0, estHrs: 0, actHrs: 0 };",
+    "const woRes = await callBrowse('F4801', 'F4801.DOCO|F4801.HRSO|F4801.SRST|F4801.PARS', {",
+    "  matchType: 'MATCH_ALL',",
+    "  condition: [{ controlId: 'F4801.PARS', operator: 'EQUAL', value: [{ content: wsNo, specialValueId: 'LITERAL' }] }]",
+    "}, 500);",
+    "let estHrs = 0;",
+    "const childWos = [];",
+    "const seenWo = {};",
+    "for (const r of (woRes.rows || [])) {",
+    "  const srst = String(unwrap(r.F4801_SRST) || '').trim();",
+    "  if (srst === '98' || srst === '99') continue;",
+    "  const doco = String(unwrap(r.F4801_DOCO) || '').trim();",
+    "  if (!doco || seenWo[doco]) continue;",
+    "  seenWo[doco] = true;",
+    "  childWos.push(doco);",
+    "  estHrs += parseFloat(String(unwrap(r.F4801_HRSO) || '0').replace(/,/g, '')) || 0;",
+    "}",
+    "let actHrs = 0;",
+    "const ingestF0911 = (rows) => {",
+    "  for (const r of rows) {",
+    "    if (String(unwrap(r.F0911_SBLT) || '').trim() !== 'W') continue;",
+    "    if (String(unwrap(r.F0911_LT) || '').trim() !== 'AA') continue;",
+    "    const dct = String(unwrap(r.F0911_DCT) || '').trim();",
+    "    if (dct !== 'T2' && dct !== 'T4') continue;",
+    "    actHrs += parseFloat(String(unwrap(r.F0911_U) || '0').replace(/,/g, '')) || 0;",
+    "  }",
+    "};",
+    "const callF0911Chunk = (chunk) => callBrowse('F0911', 'F0911.SBL|F0911.SBLT|F0911.LT|F0911.DCT|F0911.U', {",
+    "  matchType: 'MATCH_ANY',",
+    "  condition: chunk.map((wo) => ({ controlId: 'F0911.SBL', operator: 'EQUAL', value: [{ content: wo, specialValueId: 'LITERAL' }] }))",
+    "}, 2000);",
+    "for (let k = 0; k < childWos.length; k += 15) {",
+    "  const chunk = childWos.slice(k, k + 15);",
+    "  const res = await callF0911Chunk(chunk);",
+    "  if (res.more && chunk.length > 1) {",
+    "    for (const singleWo of chunk) {",
+    "      const sRes = await callF0911Chunk([singleWo]);",
+    "      ingestF0911(sRes.rows || []);",
+    "    }",
+    "  } else {",
+    "    ingestF0911(res.rows || []);",
+    "  }",
+    "}",
+    "return {",
+    "  wsNo: wsNo,",
+    "  woCount: childWos.length,",
+    "  estHrs: Math.round(estHrs * 10) / 10,",
+    "  actHrs: Math.round(actHrs * 10) / 10",
+    "};"
+  ].join("\n");
+
+  var headers = {
+    'Content-Type': 'application/json',
+    'X-AG-Token': token,
+    'Authorization': 'Bearer ' + token
+  };
+  var reqBody = JSON.stringify({
+    action: 'EXEC_JS',
+    payload: { code: execCode },
+    mcu: '41715',
+    timeout_sec: 35
+  });
+
+  var restoreBtn = function() {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origBtnHtml;
+    }
+  };
+
+  fetch('http://127.0.0.1:18923/query', {
+    method: 'POST',
+    headers: headers,
+    body: reqBody
+  })
+    .then(function(r) {
+      if (r.ok) return r.json();
+      return fetch('http://127.0.0.1:18923/command', {
+        method: 'POST',
+        headers: headers,
+        body: reqBody
+      }).then(function(r2) {
+        if (!r2.ok) throw new Error('Bridge HTTP ' + r2.status);
+        return r2.json();
+      });
+    })
+    .then(function(resp) {
+      restoreBtn();
+      var payload = (resp && resp.wsNo !== undefined) ? resp
+        : ((resp && resp.result && typeof resp.result === 'object') ? resp.result
+        : ((resp && resp.data && typeof resp.data === 'object') ? resp.data : {}));
+
+      if (payload.error) {
+        if (typeof showToast === 'function') showToast(payload.error, 'warning');
+        return;
+      }
+
+      var wsNo = String(payload.wsNo || existingWs || '').trim();
+      var estHrs = Number(payload.estHrs) || 0;
+      var actHrs = Number(payload.actHrs) || 0;
+
+      machine.Workscope_No = wsNo;
+      machine.Labour_Budget_Hrs = estHrs;
+      machine.Labour_Actual_Hrs = actHrs;
+
+      var targetInState = (state.machines || []).find(function(m) {
+        return String(m.Machine_ID) === String(machine.Machine_ID);
+      });
+      if (targetInState) {
+        targetInState.Workscope_No = wsNo;
+        targetInState.Labour_Budget_Hrs = estHrs;
+        targetInState.Labour_Actual_Hrs = actHrs;
+      }
+
+      renderDrawerLabourCard(machine);
+      if (typeof renderApp === 'function') renderApp();
+
+      if (typeof google !== 'undefined' && google.script && google.script.run && typeof google.script.run.updateMachineLabourHours === 'function') {
+        google.script.run
+          .withFailureHandler(function(err) {
+            console.warn('Failed to persist machine labour hours:', err);
+          })
+          .updateMachineLabourHours(machine.Machine_ID, estHrs, actHrs, wsNo);
+      }
+
+      if (typeof showToast === 'function') {
+        showToast('Synced ' + machine.Machine_ID + ': ' + actHrs + 'h Actual / ' + estHrs + 'h Est (WS ' + wsNo + ')', 'success');
+      }
+    })
+    .catch(function(err) {
+      restoreBtn();
+      if (typeof showToast === 'function') {
+        showToast('JDE Bridge sync failed: ' + (err && err.message ? err.message : err), 'error');
+      }
+    });
 }
 
 
@@ -35283,6 +35755,9 @@ function buildClientFallbackMorningBriefingData() {
       Location: m.Location || m.Mine_Site || 'Workshop',
       Workshop_End_Date: wsEndStr || '-',
       Start_Date: m.Start_Date || '-',
+      Workscope_No: m.Workscope_No || '',
+      Labour_Budget_Hrs: Number(m.Labour_Budget_Hrs) || 0,
+      Labour_Actual_Hrs: Number(m.Labour_Actual_Hrs) || 0,
       overduePoCount: c.overduePo,
       latePoCount: c.latePo,
       dueSoon7dCount: c.dueSoon7d,
@@ -35464,6 +35939,11 @@ function renderMorningBriefingContent(data) {
     '</div>';
 
   // 2. Active Status 29 Builds Table
+  var machinesList = (typeof state !== 'undefined' && state && Array.isArray(state.machines)) ? state.machines : [];
+  var fmtBriefingHrs = function(v) {
+    var n = Number(v) || 0;
+    return (Math.round(n * 10) % 10 === 0) ? String(Math.round(n)) : n.toFixed(1);
+  };
   var buildsRows = builds.length > 0
     ? builds.map(function(b) {
         var uid = b.machineId || b.Machine_ID || b.unit || '';
@@ -35471,6 +35951,31 @@ function renderMorningBriefingContent(data) {
         var site = b.site || b.Location || b.Mine_Site || '-';
         var wsFinish = b.wsFinish || b.Workshop_End_Date || b.Workshop_Finish_Date || b.workshopFinish || '-';
         var nextHire = b.nextHire || b.Start_Date || b.hireStart || '-';
+
+        var matchedMachine = machinesList.find(function(m) { return String(m.Machine_ID) === String(uid); });
+        var actHrs = Number(
+          b.Labour_Actual_Hrs !== undefined ? b.Labour_Actual_Hrs
+          : (b.labourActualHrs !== undefined ? b.labourActualHrs
+          : (b.actHrs !== undefined ? b.actHrs : (matchedMachine ? matchedMachine.Labour_Actual_Hrs : 0)))
+        ) || 0;
+        var budHrs = Number(
+          b.Labour_Budget_Hrs !== undefined ? b.Labour_Budget_Hrs
+          : (b.labourBudgetHrs !== undefined ? b.labourBudgetHrs
+          : (b.estHrs !== undefined ? b.estHrs : (matchedMachine ? matchedMachine.Labour_Budget_Hrs : 0)))
+        ) || 0;
+
+        var labourHtml = '<span style="color:var(--text-muted);">-</span>';
+        if (actHrs > 0 || budHrs > 0) {
+          var lPct = budHrs > 0 ? (actHrs / budHrs) : 0;
+          var lColor = (budHrs > 0 && actHrs > budHrs)
+            ? '#d93025'
+            : ((budHrs > 0 && lPct >= 0.85) ? '#b06000' : '#137333');
+          var lLabel = budHrs > 0
+            ? (fmtBriefingHrs(actHrs) + '/' + fmtBriefingHrs(budHrs) + 'h')
+            : (fmtBriefingHrs(actHrs) + 'h');
+          labourHtml = '<span style="font-weight:700; color:' + lColor + ';" title="' + escapeHtml(actHrs.toFixed(1) + 'h actual / ' + budHrs.toFixed(1) + 'h budget') + '">' + escapeHtml(lLabel) + '</span>';
+        }
+
         var flagsArr = Array.isArray(b.flags) && b.flags.length > 0 ? b.flags : [];
         if (flagsArr.length === 0) {
           if (b.flags && !Array.isArray(b.flags)) {
@@ -35493,10 +35998,11 @@ function renderMorningBriefingContent(data) {
                  '<td>' + escapeHtml(site) + '</td>' +
                  '<td style="white-space:nowrap; font-family:\'Roboto Mono\',monospace;">' + escapeHtml(wsFinish) + '</td>' +
                  '<td style="white-space:nowrap; font-family:\'Roboto Mono\',monospace;">' + escapeHtml(nextHire) + '</td>' +
+                 '<td style="white-space:nowrap; font-family:\'Roboto Mono\',monospace;">' + labourHtml + '</td>' +
                  '<td>' + flagsHtml + '</td>' +
                '</tr>';
       }).join('')
-    : '<tr><td colspan="6" style="text-align:center; padding:16px; color:var(--text-muted);">No active Status 29 builds found.</td></tr>';
+    : '<tr><td colspan="7" style="text-align:center; padding:16px; color:var(--text-muted);">No active Status 29 builds found.</td></tr>';
 
   var buildsSectionHtml =
     '<div class="briefing-section">' +
@@ -35505,7 +36011,7 @@ function renderMorningBriefingContent(data) {
       '</div>' +
       '<div style="overflow-x:auto;">' +
         '<table class="briefing-table">' +
-          '<thead><tr><th>Unit</th><th>Name</th><th>Site</th><th>WS Finish</th><th>Next Hire</th><th>Flags</th></tr></thead>' +
+          '<thead><tr><th>Unit</th><th>Name</th><th>Site</th><th>WS Finish</th><th>Next Hire</th><th>Labour</th><th>Flags</th></tr></thead>' +
           '<tbody>' + buildsRows + '</tbody>' +
         '</table>' +
       '</div>' +
