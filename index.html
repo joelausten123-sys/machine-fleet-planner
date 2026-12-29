@@ -15599,7 +15599,10 @@ function populateMachineTypeFilter() {
   if (!select) return;
   var curr = select.value;
   var types = {};
-  state.machines.forEach(function(m) { if (m.Machine_Type) types[m.Machine_Type] = true; });
+  (state.machines || []).forEach(function(m) {
+    var typeVal = String(m.Machine_Type !== undefined && m.Machine_Type !== null ? m.Machine_Type : '').trim();
+    if (typeVal) types[typeVal] = true;
+  });
 
   select.innerHTML = '<option value="ALL">All Machine Types</option>';
   Object.keys(types).sort().forEach(function(t) {
@@ -15608,7 +15611,7 @@ function populateMachineTypeFilter() {
     opt.textContent = t;
     select.appendChild(opt);
   });
-  select.value = curr || "ALL";
+  select.value = (curr && types[curr]) ? curr : "ALL";
 }
 
 function populateLocationFilter() {
@@ -15616,7 +15619,11 @@ function populateLocationFilter() {
   if (!select) return;
   var curr = select.value;
   var locs = {};
-  state.machines.forEach(function(m) { if (m.Location && m.Location.trim()) locs[m.Location.trim()] = true; });
+  (state.machines || []).forEach(function(m) {
+    var rawLoc = (m.Location !== undefined && m.Location !== null && String(m.Location).trim() !== '') ? m.Location : (m.Mine_Site || '');
+    var locVal = String(rawLoc !== undefined && rawLoc !== null ? rawLoc : '').trim();
+    if (locVal) locs[locVal] = true;
+  });
 
   select.innerHTML = '<option value="ALL">All Locations</option>';
   Object.keys(locs).sort().forEach(function(l) {
@@ -15625,7 +15632,7 @@ function populateLocationFilter() {
     opt.textContent = l;
     select.appendChild(opt);
   });
-  select.value = curr || "ALL";
+  select.value = (curr && locs[curr]) ? curr : "ALL";
 }
 
 function populateStatusFilter() {
@@ -15865,10 +15872,11 @@ function populateQuickJumpSelector() {
   var select = document.getElementById('quickJumpAsset');
   if (!select) return;
   select.innerHTML = '<option value="">⚡ Jump to Asset...</option>';
-  state.machines.slice().sort(function(a,b){ return String(a.Machine_ID).localeCompare(String(b.Machine_ID)); }).forEach(function(m) {
+  (state.machines || []).slice().sort(function(a,b){ return String(a.Machine_ID || '').localeCompare(String(b.Machine_ID || '')); }).forEach(function(m) {
     var opt = document.createElement('option');
-    opt.value = m.Machine_ID;
-    opt.textContent = m.Machine_ID + ' - ' + m.Machine_Name + (m.Location ? ' (' + m.Location + ')' : '');
+    var locTxt = String(m.Location !== undefined && m.Location !== null && String(m.Location).trim() !== '' ? m.Location : (m.Mine_Site || '')).trim();
+    opt.value = String(m.Machine_ID || '');
+    opt.textContent = String(m.Machine_ID || '') + ' - ' + String(m.Machine_Name || '') + (locTxt ? ' (' + locTxt + ')' : '');
     select.appendChild(opt);
   });
   select.value = "";
@@ -16068,7 +16076,7 @@ function renderKpiSummary() {
     var mTracking = state.statutoryTracking.filter(function(t) { return String(t.Machine_ID) === String(m.Machine_ID); });
     var mElec = (state.electricalComponents || []).filter(function(e) { return String(e.Machine_ID) === String(m.Machine_ID); });
     var mMech = (state.mechanicalRequirements || []).filter(function(r) { return String(r.Machine_ID) === String(m.Machine_ID); });
-    var isBlk = (m.Status === "Blocked / Awaiting Parts") || (m.Dependency_Notes && m.Dependency_Notes.trim() !== "");
+    var isBlk = (m.Status === "Blocked / Awaiting Parts") || (String(m.Dependency_Notes || '').trim() !== "");
 
     var hasOver = mTracking.some(function(t) { return t.Compliance_Status === "OVERDUE"; }) ||
                   mElec.some(function(e) { return e.Status === "Expired"; }) ||
@@ -16410,7 +16418,7 @@ function getMachineHireComplianceBadge(machine) {
   });
 
   // Also check Mandatory Site Specifications for assigned Mine Site & Machine Type
-  var siteName = (machine.Location || "").trim();
+  var siteName = String(machine.Location !== undefined && machine.Location !== null && String(machine.Location).trim() !== '' ? machine.Location : (machine.Mine_Site || '')).trim();
   var isWorkshopSite = (!siteName || /workshop|bay|yard|depot|unassigned/i.test(siteName));
 
   if (!isWorkshopSite && siteName) {
@@ -16560,8 +16568,9 @@ function renderSheetAndTimeline() {
       return allTokensMatch;
     }
 
-    if (typeFilter !== "ALL" && m.Machine_Type !== typeFilter) return false;
-    if (locFilter !== "ALL" && (m.Location || "Site") !== locFilter) return false;
+    if (typeFilter !== "ALL" && String(m.Machine_Type || "").trim() !== String(typeFilter).trim()) return false;
+    var mLocVal = String(m.Location !== undefined && m.Location !== null && String(m.Location).trim() !== "" ? m.Location : (m.Mine_Site || "Site")).trim();
+    if (locFilter !== "ALL" && mLocVal !== String(locFilter).trim()) return false;
 
     if (state.selectedSupervisors && state.selectedSupervisors.length > 0) {
       var mSup = String(m.Supervisor || '').trim();
@@ -16577,7 +16586,7 @@ function renderSheetAndTimeline() {
     var mMech = (state.mechanicalRequirements || []).filter(function(r) { return String(r.Machine_ID) === String(m.Machine_ID); });
     var mParts = (state.partsTracking || []).filter(function(p) { return String(p.Machine_ID) === String(m.Machine_ID); });
     var hasLateParts = mParts.some(function(p) { return (typeof getPartLogisticsStatus === 'function') && getPartLogisticsStatus(p, m).isLate; });
-    var isBlocked = (m.Status === "Blocked / Awaiting Parts") || (m.Dependency_Notes && m.Dependency_Notes.trim() !== "") || hasLateParts;
+    var isBlocked = (m.Status === "Blocked / Awaiting Parts") || (String(m.Dependency_Notes || "").trim() !== "") || hasLateParts;
     var isOverdue = mTracking.some(function(t) { return t.Compliance_Status === "OVERDUE"; }) ||
                     mElec.some(function(e) { return e.Status === "Expired"; }) ||
                     mMech.some(function(r) { return isMechOverdue(r.Status); });
@@ -16585,8 +16594,8 @@ function renderSheetAndTimeline() {
                     mElec.some(function(e) { return e.Status === "Due Soon (<= 30 Days)"; }) ||
                     mMech.some(function(r) { return isMechDueSoon(r.Status); });
 
-    var mWx = String(m.WX_Status || (m.Status && m.Status.indexOf('Status ') === 0 ? m.Status.replace('Status ', '') : '') || '').trim();
     var mStat = String(m.Status || '').trim();
+    var mWx = String(m.WX_Status || (mStat.indexOf('Status ') === 0 ? mStat.replace('Status ', '') : '') || '').trim();
 
     if (statusFilter === 'ON_HIRE') {
       if (!hasMachineGoneOnHire(m)) return false;
@@ -16655,7 +16664,7 @@ function renderSheetAndTimeline() {
         var mEl = (state.electricalComponents || []).filter(function(e){ return String(e.Machine_ID) === String(m.Machine_ID); });
         var mMe = (state.mechanicalRequirements || []).filter(function(r){ return String(r.Machine_ID) === String(m.Machine_ID); });
         if (mTrk.some(function(t){ return t.Compliance_Status === "OVERDUE"; }) || mEl.some(function(e){ return e.Status === "Expired"; }) || mMe.some(function(r){ return isMechOverdue(r.Status); })) return 1;
-        if (m.Status === "Blocked / Awaiting Parts" || (m.Dependency_Notes && m.Dependency_Notes.trim() !== "")) return 2;
+        if (m.Status === "Blocked / Awaiting Parts" || (String(m.Dependency_Notes || "").trim() !== "")) return 2;
         if (mTrk.some(function(t){ return t.Compliance_Status === "Due Soon (<= 30 Days)"; }) || mEl.some(function(e){ return e.Status === "Due Soon (<= 30 Days)"; }) || mMe.some(function(r){ return isMechDueSoon(r.Status); })) return 3;
         return 4;
       };
@@ -16722,7 +16731,7 @@ function renderSheetAndTimeline() {
     var hasDueSoon = machineTracking.some(function(t) { return t.Compliance_Status === "Due Soon (<= 30 Days)"; }) ||
                      machineElectrical.some(function(e) { return e.Status === "Due Soon (<= 30 Days)"; }) ||
                      machineMechanical.some(function(r) { return isMechDueSoon(r.Status); });
-    var isBlocked = (m.Status === "Blocked / Awaiting Parts") || (m.Dependency_Notes && m.Dependency_Notes.trim() !== "");
+    var isBlocked = (m.Status === "Blocked / Awaiting Parts") || (String(m.Dependency_Notes || "").trim() !== "");
     var defaultExp = (search !== "") ? true : (state.machines.length <= 8);
     var isExpanded = (state.expandedMachines[m.Machine_ID] !== undefined) ? state.expandedMachines[m.Machine_ID] : defaultExp;
 
@@ -16771,7 +16780,7 @@ function renderSheetAndTimeline() {
       if (computedFinishObj) m.Finish_Date = formatDateDMY(computedFinishObj);
     }
 
-    var rawLocation = (m.Location || 'Site').trim();
+    var rawLocation = String(m.Location !== undefined && m.Location !== null && String(m.Location).trim() !== '' ? m.Location : (m.Mine_Site || 'Site')).trim();
     var displaySite = /^bis\s+tomago\s+workshop$/i.test(rawLocation) ? 'Tomago Workshop' : rawLocation;
     var isWorkshopLoc = /workshop|bay|yard|depot|unassigned/i.test(rawLocation);
     var siteIcon = isWorkshopLoc ? '🏭' : '⛰️';
@@ -18752,10 +18761,13 @@ function filterFleetDueItems(allItems, ignoreCategoryFilter) {
 
   return allItems.filter(function(item) {
     if (filterType !== 'ALL') {
-      if (!item.machine || item.machine.Machine_Type !== filterType) return false;
+      if (!item.machine || String(item.machine.Machine_Type || '').trim() !== String(filterType).trim()) return false;
     }
     if (filterLoc !== 'ALL') {
-      if (!item.machine || !item.machine.Location || item.machine.Location.trim() !== filterLoc) return false;
+      var itemRawLoc = item.machine
+        ? ((item.machine.Location !== undefined && item.machine.Location !== null && String(item.machine.Location).trim() !== '') ? item.machine.Location : (item.machine.Mine_Site || ''))
+        : '';
+      if (!item.machine || String(itemRawLoc || '').trim() !== String(filterLoc).trim()) return false;
     }
     if (selectedSups.length > 0) {
       if (!item.machine || selectedSups.indexOf(String(item.machine.Supervisor || '').trim()) === -1) return false;
@@ -18769,11 +18781,11 @@ function filterFleetDueItems(allItems, ignoreCategoryFilter) {
     }
     if (searchTerm) {
       var mId = String(item.machineId || '').toLowerCase();
-      var mName = (item.machine && item.machine.Machine_Name) ? item.machine.Machine_Name.toLowerCase() : '';
-      var mLoc = (item.machine && item.machine.Location) ? item.machine.Location.toLowerCase() : '';
-      var iName = (item.name || '').toLowerCase();
-      var iCode = (item.code || '').toLowerCase();
-      var iType = (item.type || '').toLowerCase();
+      var mName = (item.machine && item.machine.Machine_Name !== undefined && item.machine.Machine_Name !== null) ? String(item.machine.Machine_Name).toLowerCase() : '';
+      var mLoc = (item.machine && item.machine.Location !== undefined && item.machine.Location !== null) ? String(item.machine.Location).toLowerCase() : '';
+      var iName = String(item.name || '').toLowerCase();
+      var iCode = String(item.code || '').toLowerCase();
+      var iType = String(item.type || '').toLowerCase();
       var prov = String(item.providerId || '').toLowerCase();
       var matches = (mId.indexOf(searchTerm) !== -1) ||
                     (mName.indexOf(searchTerm) !== -1) ||
