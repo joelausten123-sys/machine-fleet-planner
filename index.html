@@ -23395,6 +23395,120 @@ function handleJdeSnapshotImport(input) {
   reader.readAsText(input.files[0]);
 }
 
+function fetchLiveRebuildF0911Labour(url, headers, woNumbers) {
+  var seen = {};
+  var cleanWos = [];
+  (woNumbers || []).forEach(function(w) {
+    var s = String(w || "").trim();
+    if (/^\d+$/.test(s) && !seen[s]) {
+      seen[s] = true;
+      cleanWos.push(s);
+    }
+  });
+  if (cleanWos.length === 0) return Promise.resolve({});
+
+  var f0911Code = [
+    "const wos = " + JSON.stringify(cleanWos) + ";",
+    "const agg = {};",
+    "const unwrap = (v) => (v && typeof v === 'object' && 'value' in v) ? v.value : v;",
+    "const callF0911 = (chunk) => new Promise((resolve) => {",
+    "  const t = setTimeout(() => resolve({ rows: [], more: false }), 20000);",
+    "  top.AISProxy.callService({",
+    "    outputType: 'GRID_DATA',",
+    "    dataServiceType: 'BROWSE',",
+    "    targetName: 'F0911',",
+    "    targetType: 'table',",
+    "    findOnEntry: 'TRUE',",
+    "    maxPageSize: '2000',",
+    "    returnControlIDs: 'F0911.SBL|F0911.SBLT|F0911.LT|F0911.DCT|F0911.OBJ|F0911.U|F0911.AA',",
+    "    query: {",
+    "      matchType: 'MATCH_ANY',",
+    "      condition: chunk.map((wo) => ({ controlId: 'F0911.SBL', operator: 'EQUAL', value: [{ content: wo, specialValueId: 'LITERAL' }] }))",
+    "    }",
+    "  }, '/dataservice.ais', (res) => {",
+    "    clearTimeout(t);",
+    "    const gd = (res && res.fs_DATABROWSE_F0911 && res.fs_DATABROWSE_F0911.data && res.fs_DATABROWSE_F0911.data.gridData) ? res.fs_DATABROWSE_F0911.data.gridData : {};",
+    "    resolve({ rows: gd.rowset || [], more: Boolean(gd.summary && gd.summary.moreRecords) });",
+    "  });",
+    "});",
+    "const ingestRows = (rows) => {",
+    "  for (const r of rows) {",
+    "    if (String(unwrap(r.F0911_SBLT) || '').trim() !== 'W') continue;",
+    "    if (String(unwrap(r.F0911_LT) || '').trim() !== 'AA') continue;",
+    "    const wn = String(unwrap(r.F0911_SBL) || '').trim();",
+    "    if (!wn) continue;",
+    "    const dct = String(unwrap(r.F0911_DCT) || '').trim();",
+    "    const obj = String(unwrap(r.F0911_OBJ) || '').trim();",
+    "    const u = parseFloat(String(unwrap(r.F0911_U) || '0').replace(/,/g, '')) || 0;",
+    "    const aa = parseFloat(String(unwrap(r.F0911_AA) || '0').replace(/,/g, '')) || 0;",
+    "    if (!agg[wn]) agg[wn] = { lu: 0, lc: 0, mc: 0, tc: 0 };",
+    "    if (/^4/.test(obj)) agg[wn].tc += aa;",
+    "    if (dct === 'T2' || dct === 'T4') {",
+    "      agg[wn].lu += u;",
+    "      agg[wn].lc += aa;",
+    "    } else if (dct === 'IM') {",
+    "      agg[wn].mc += aa;",
+    "    }",
+    "  }",
+    "};",
+    "for (let k = 0; k < wos.length; k += 15) {",
+    "  const chunk = wos.slice(k, k + 15);",
+    "  const res = await callF0911(chunk);",
+    "  if (res.more && chunk.length > 1) {",
+    "    for (const singleWo of chunk) {",
+    "      const singleRes = await callF0911([singleWo]);",
+    "      ingestRows(singleRes.rows);",
+    "    }",
+    "  } else {",
+    "    ingestRows(res.rows);",
+    "  }",
+    "}",
+    "for (const wn of Object.keys(agg)) {",
+    "  agg[wn].lu = Math.round(agg[wn].lu * 100) / 100;",
+    "  agg[wn].lc = Math.round(agg[wn].lc * 100) / 100;",
+    "  agg[wn].mc = Math.round(agg[wn].mc * 100) / 100;",
+    "  agg[wn].tc = Math.round(agg[wn].tc * 100) / 100;",
+    "}",
+    "return { agg };"
+  ].join("\n");
+
+  var reqBody = JSON.stringify({
+    action: "EXEC_JS",
+    payload: { code: f0911Code },
+    mcu: "41715",
+    timeout_sec: 40
+  });
+
+  var unwrapAgg = function(resp) {
+    if (!resp || typeof resp !== "object") return {};
+    if (resp.agg && typeof resp.agg === "object") return resp.agg;
+    if (resp.result && resp.result.agg && typeof resp.result.agg === "object") return resp.result.agg;
+    if (resp.data && resp.data.agg && typeof resp.data.agg === "object") return resp.data.agg;
+    return {};
+  };
+
+  return fetch(url + "/query", {
+    method: "POST",
+    headers: headers,
+    body: reqBody
+  })
+    .then(function(r) {
+      if (r.ok) return r.json();
+      return fetch(url + "/command", {
+        method: "POST",
+        headers: headers,
+        body: reqBody
+      }).then(function(r2) {
+        return r2.ok ? r2.json() : {};
+      });
+    })
+    .then(unwrapAgg)
+    .catch(function(err) {
+      console.warn("F0911 actual labour sync fallback (non-fatal):", err);
+      return {};
+    });
+}
+
 function runLiveJdeBridgeSync() {
   var url = (document.getElementById("jdeBridgeUrlInput").value || "http://127.0.0.1:18923").replace(/\/+$/, "");
   var token = (document.getElementById("jdeBridgeTokenInput").value || "").trim();
@@ -23428,95 +23542,146 @@ function runLiveJdeBridgeSync() {
       if (!data || data.status !== "SUCCESS") throw new Error((data && data.error) || "Sync failed");
       var childWos = data.childWorkOrders || [];
       var byWo = {};
-      childWos.forEach(function(w) { byWo[String(w.woNumber)] = w; });
-
-      var parseJdeHrs = function(val) {
-        if (val === undefined || val === null) return NaN;
-        var s = String(val).replace(/,/g, "").trim();
-        if (s === "") return NaN;
-        return parseFloat(s);
+      var woListSeen = {};
+      var woList = [];
+      var addWoToList = function(w) {
+        var s = String(w || "").trim();
+        if (/^\d+$/.test(s) && !woListSeen[s]) {
+          woListSeen[s] = true;
+          woList.push(s);
+        }
       };
 
-      var updatedWos = 0;
-      var wosWithActField = 0;
-      var totalEstHrs = 0;
-      var totalActHrs = 0;
-      var woGateMap = {};
-      var syncedTaskPatches = [];
-      (state.rebuildTasks || []).forEach(function(t) {
-        if (proj && String(t.Rebuild_ID) !== String(proj.Rebuild_ID)) return;
-        if (t.JDE_WO) {
-          woGateMap[String(t.JDE_WO)] = t.Gate_Code;
-          var liveWo = byWo[String(t.JDE_WO)];
-          if (liveWo) {
-            t.JDE_Status = String(liveWo.status || t.JDE_Status || "");
-            var rawEst = (liveWo.est_hrs !== undefined && liveWo.est_hrs !== null)
-              ? liveWo.est_hrs
-              : (liveWo.estimatedHours !== undefined ? liveWo.estimatedHours : liveWo.hrso);
-            var rawAct = (liveWo.act_hrs !== undefined && liveWo.act_hrs !== null)
-              ? liveWo.act_hrs
-              : (liveWo.actualHours !== undefined ? liveWo.actualHours : liveWo.hrsa);
-            var estVal = parseJdeHrs(rawEst);
-            var actVal = parseJdeHrs(rawAct);
-            if (!isNaN(estVal) && estVal > 0) t.Planned_Hrs = estVal;
-            if (!isNaN(actVal) && actVal >= 0) {
-              t.Actual_Hrs = actVal;
-              wosWithActField++;
-            }
-            if (String(liveWo.status) === "90" || liveWo.isClosed) t.Status = "Completed";
-            totalEstHrs += (Number(t.Planned_Hrs) || 0);
-            totalActHrs += (Number(t.Actual_Hrs) || 0);
-            syncedTaskPatches.push({
-              Task_ID: t.Task_ID,
-              JDE_Status: t.JDE_Status,
-              Planned_Hrs: t.Planned_Hrs,
-              Actual_Hrs: t.Actual_Hrs,
-              Status: t.Status
-            });
-            updatedWos++;
-          }
+      childWos.forEach(function(w) {
+        var wn = String(w.woNumber || "").trim();
+        if (wn) {
+          byWo[wn] = w;
+          addWoToList(wn);
         }
       });
 
-      if (Array.isArray(data.parts) && data.parts.length > 0) {
-        _rebuildPartsLive = data.parts.map(function(p) {
-          p.gate = woGateMap[String(p.wo)] || p.gate || "G4";
-          return p;
-        });
-        _rebuildPartsLiveRebuildId = proj ? proj.Rebuild_ID : "";
-      }
-      if (typeof REBUILD_27910967_JDE_SNAPSHOT !== "undefined" && REBUILD_27910967_JDE_SNAPSHOT) {
-        if (data.syncedAt) REBUILD_27910967_JDE_SNAPSHOT.syncedAt = data.syncedAt;
-        REBUILD_27910967_JDE_SNAPSHOT.totalActHrs = totalActHrs;
-        if (totalEstHrs > 0) REBUILD_27910967_JDE_SNAPSHOT.totalEstHrs = totalEstHrs;
-      }
-      saveLocalRebuildBackup();
-      renderRebuildModeView();
-      if (isGasRuntimeAvailable() && proj && syncedTaskPatches.length > 0) {
-        google.script.run
-          .withFailureHandler(function(err) { console.warn("Rebuild_Tasks JDE sync save failed:", err); })
-          .batchUpdateRebuildTasks({ updates: syncedTaskPatches });
-      }
-      if (isGasRuntimeAvailable() && proj && Array.isArray(_rebuildPartsLive) && _rebuildPartsLive.length > 0) {
-        google.script.run
-          .withSuccessHandler(function() {
-            state.rebuildParts = _rebuildPartsLive.map(function(p) {
-              var copy = Object.assign({}, p);
-              copy.Rebuild_ID = proj.Rebuild_ID;
-              return copy;
-            });
-          })
-          .withFailureHandler(function(err) { console.warn("Rebuild_Parts sheet save failed:", err); })
-          .saveRebuildPartsSnapshot({ rebuildId: proj.Rebuild_ID, parts: _rebuildPartsLive, syncedAt: data.syncedAt || "" });
-      }
-      var hrsSummary = totalActHrs.toFixed(1) + "h Actual / " + totalEstHrs.toFixed(1) + "h Est";
-      var missingActHint = (updatedWos > 0 && wosWithActField === 0)
-        ? " (Note: bridge did not return HRSA actual hours — update Tampermonkey jde-bridge.user.js & restart Start_JDE_Bridge.bat)"
-        : "";
+      (state.rebuildTasks || []).forEach(function(t) {
+        if (proj && String(t.Rebuild_ID) !== String(proj.Rebuild_ID)) return;
+        if (t.JDE_WO) addWoToList(t.JDE_WO);
+      });
+
       if (logEl) {
-        logEl.textContent = "✅ Live Sync Complete (" + (data.syncedAt || "now") + "): Updated " + updatedWos + " WOs (" + hrsSummary + ") & " + ((data.parts || []).length) + " parts (saved to Google Sheets)!" + missingActHint;
+        logEl.textContent = "⏳ Syncing live F0911 Actual Labour Units for " + woList.length + " WOs...";
       }
-      showToast("Live JDE sync complete: " + updatedWos + " WOs (" + hrsSummary + "), " + ((data.parts || []).length) + " parts!", "success");
+
+      return fetchLiveRebuildF0911Labour(url, headers, woList).then(function(f0911Agg) {
+        var parseJdeHrs = function(val) {
+          if (val === undefined || val === null) return NaN;
+          var s = String(val).replace(/,/g, "").trim();
+          if (s === "") return NaN;
+          return parseFloat(s);
+        };
+
+        var updatedWos = 0;
+        var wosWithActField = 0;
+        var f0911HitCount = 0;
+        var totalEstHrs = 0;
+        var totalActHrs = 0;
+        var woGateMap = {};
+        var syncedTaskPatches = [];
+
+        (state.rebuildTasks || []).forEach(function(t) {
+          if (proj && String(t.Rebuild_ID) !== String(proj.Rebuild_ID)) return;
+          if (t.JDE_WO) {
+            var woKey = String(t.JDE_WO).trim();
+            woGateMap[woKey] = t.Gate_Code;
+            var liveWo = byWo[woKey];
+            var hasF0911 = !!(f0911Agg && Object.prototype.hasOwnProperty.call(f0911Agg, woKey));
+            var f0911Entry = hasF0911 ? f0911Agg[woKey] : null;
+            var taskChanged = false;
+
+            if (liveWo) {
+              t.JDE_Status = String(liveWo.status || t.JDE_Status || "");
+              var rawEst = (liveWo.est_hrs !== undefined && liveWo.est_hrs !== null)
+                ? liveWo.est_hrs
+                : (liveWo.estimatedHours !== undefined ? liveWo.estimatedHours : liveWo.hrso);
+              var estVal = parseJdeHrs(rawEst);
+              if (!isNaN(estVal) && estVal > 0) t.Planned_Hrs = estVal;
+              if (String(liveWo.status) === "90" || liveWo.isClosed) t.Status = "Completed";
+              taskChanged = true;
+            }
+
+            if (hasF0911 && f0911Entry) {
+              t.Actual_Hrs = Math.round((Number(f0911Entry.lu) || 0) * 100) / 100;
+              wosWithActField++;
+              f0911HitCount++;
+              taskChanged = true;
+            } else if (liveWo) {
+              var rawAct = (liveWo.act_hrs !== undefined && liveWo.act_hrs !== null)
+                ? liveWo.act_hrs
+                : (liveWo.actualHours !== undefined ? liveWo.actualHours : liveWo.hrsa);
+              var actVal = parseJdeHrs(rawAct);
+              if (!isNaN(actVal) && actVal >= 0) {
+                t.Actual_Hrs = actVal;
+                wosWithActField++;
+              }
+            }
+
+            if (taskChanged) {
+              totalEstHrs += (Number(t.Planned_Hrs) || 0);
+              totalActHrs += (Number(t.Actual_Hrs) || 0);
+              syncedTaskPatches.push({
+                Task_ID: t.Task_ID,
+                JDE_Status: t.JDE_Status,
+                Planned_Hrs: t.Planned_Hrs,
+                Actual_Hrs: t.Actual_Hrs,
+                Status: t.Status
+              });
+              updatedWos++;
+            }
+          }
+        });
+
+        totalActHrs = Math.round(totalActHrs * 100) / 100;
+        totalEstHrs = Math.round(totalEstHrs * 100) / 100;
+
+        var liveSyncedAt = data.syncedAt || ((typeof formatDateTimeDMY === "function") ? formatDateTimeDMY(new Date()) : new Date().toLocaleString());
+
+        if (Array.isArray(data.parts) && data.parts.length > 0) {
+          _rebuildPartsLive = data.parts.map(function(p) {
+            p.gate = woGateMap[String(p.wo)] || p.gate || "G4";
+            return p;
+          });
+          _rebuildPartsLiveRebuildId = proj ? proj.Rebuild_ID : "";
+        }
+        if (typeof REBUILD_27910967_JDE_SNAPSHOT !== "undefined" && REBUILD_27910967_JDE_SNAPSHOT) {
+          REBUILD_27910967_JDE_SNAPSHOT.syncedAt = liveSyncedAt;
+          REBUILD_27910967_JDE_SNAPSHOT.totalActHrs = totalActHrs;
+          if (totalEstHrs > 0) REBUILD_27910967_JDE_SNAPSHOT.totalEstHrs = totalEstHrs;
+        }
+        saveLocalRebuildBackup();
+        renderRebuildModeView();
+        if (isGasRuntimeAvailable() && proj && syncedTaskPatches.length > 0) {
+          google.script.run
+            .withFailureHandler(function(err) { console.warn("Rebuild_Tasks JDE sync save failed:", err); })
+            .batchUpdateRebuildTasks({ updates: syncedTaskPatches });
+        }
+        if (isGasRuntimeAvailable() && proj && Array.isArray(_rebuildPartsLive) && _rebuildPartsLive.length > 0) {
+          google.script.run
+            .withSuccessHandler(function() {
+              state.rebuildParts = _rebuildPartsLive.map(function(p) {
+                var copy = Object.assign({}, p);
+                copy.Rebuild_ID = proj.Rebuild_ID;
+                return copy;
+              });
+            })
+            .withFailureHandler(function(err) { console.warn("Rebuild_Parts sheet save failed:", err); })
+            .saveRebuildPartsSnapshot({ rebuildId: proj.Rebuild_ID, parts: _rebuildPartsLive, syncedAt: liveSyncedAt });
+        }
+        var hrsSummary = totalActHrs.toFixed(1) + "h Actual / " + totalEstHrs.toFixed(1) + "h Est" + (f0911HitCount > 0 ? (" [F0911: " + f0911HitCount + " WOs]") : "");
+        var missingActHint = (updatedWos > 0 && wosWithActField === 0)
+          ? " (Note: bridge did not return F0911/HRSA actual hours — verify Tampermonkey jde-bridge.user.js & Start_JDE_Bridge.bat)"
+          : "";
+        if (logEl) {
+          logEl.textContent = "✅ Live Sync Complete (" + liveSyncedAt + "): Updated " + updatedWos + " WOs (" + hrsSummary + ") & " + ((data.parts || []).length) + " parts (saved to Google Sheets)!" + missingActHint;
+        }
+        showToast("Live JDE sync complete: " + updatedWos + " WOs (" + hrsSummary + "), " + ((data.parts || []).length) + " parts!", "success");
+      });
     })
     .catch(function(err) {
       if (logEl) {
